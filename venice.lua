@@ -355,7 +355,7 @@ local function boot()
     title.TextSize = 13
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 226, 240)
-    title.Text = "⠿  Venice/ANNANTA · ANNANTA V505"
+    title.Text = "⠿  Venice/ntS · ANNANTA V505"
     title.Parent = head
 
     local close = Instance.new("TextButton")
