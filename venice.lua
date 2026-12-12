@@ -1,9 +1,10 @@
---=== Muscle Legends :: Consumiveis (Venice v17) ===--
+--=== Muscle Legends :: Consumiveis (Venice v19) ===--
 if _G.__VEGG then pcall(function() _G.__VEGG:Destroy() end) end
 _G.__VEGG = nil
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
+local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
 local CONFIG = { ICON = 112737554168952, EGG_QTY = 10, EGG_WAIT = 1200, EXP_GUARD = 25, EXP_FLOOR = 900 }
@@ -26,7 +27,7 @@ end
 --================ ITENS ================
 local SKIP = { "stomp", "ground slam", "treino", "training" }
 
-local function items()
+local function rawList()
     local out = {}
     local f = LP:FindFirstChild("consumablesFolder")
     if not f then return out end
@@ -36,26 +37,58 @@ local function items()
         for _, s in ipairs(SKIP) do if l:find(s, 1, true) then skip = true; break end end
         if not skip then out[#out + 1] = t end
     end
-    table.sort(out, function(a, b) return a.Name < b.Name end)
     return out
 end
 
+local function items()
+    local all = rawList()
+    local tools = {}
+    for _, t in ipairs(all) do
+        if t:IsA("Tool") then tools[#tools + 1] = t end
+    end
+    local use = (#tools > 0) and tools or all
+    table.sort(use, function(a, b) return a.Name < b.Name end)
+    return use
+end
+
 local function getCount(t)
-    for _, c in ipairs(t:GetChildren()) do
-        if c:IsA("ValueBase") then return c.Value end
-    end
-    for _, k in ipairs({ "Amount", "Count", "Quantity", "Qtd" }) do
-        local v = t:GetAttribute(k)
-        if type(v) == "number" then return v end
-    end
+    local ok, v = pcall(function()
+        for _, c in ipairs(t:GetChildren()) do
+            if c:IsA("ValueBase") then return c.Value end
+        end
+        for _, k in ipairs({ "Amount", "Count", "Quantity", "Qtd" }) do
+            local a = t:GetAttribute(k)
+            if type(a) == "number" then return a end
+        end
+        return nil
+    end)
+    if ok then return v end
     return nil
 end
 
+local function assetUrl(id)
+    local n = tostring(id):match("(%d+)")
+    if n then return "rbxthumb://type=Asset&id=" .. n .. "&w=150&h=150" end
+    return ""
+end
+
 local function getIcon(t)
-    local tex = t.TextureId
-    if tex and tex ~= "" then
-        local n = tex:match("(%d+)")
-        if n then return "rbxthumb://type=Asset&id=" .. n .. "&w=150&h=150" end
+    local ok, tex = pcall(function() return t.TextureId end)
+    if ok and type(tex) == "string" and tex ~= "" then
+        local u = assetUrl(tex)
+        if u ~= "" then return u end
+    end
+    local okd, list = pcall(function() return t:GetDescendants() end)
+    if okd and list then
+        for _, c in ipairs(list) do
+            if c:IsA("Decal") or c:IsA("Texture") or c:IsA("ImageLabel") then
+                local ok2, tx = pcall(function() return c.Texture end)
+                if ok2 and type(tx) == "string" and tx ~= "" then
+                    local u = assetUrl(tx)
+                    if u ~= "" then return u end
+                end
+            end
+        end
     end
     return ""
 end
@@ -221,9 +254,8 @@ end)
 --================ GUI ================
 local function boot()
     Logs = {}
-    local parentGui
     local okh, h = pcall(function() return gethui() end)
-    parentGui = (okh and h) or game:GetService("CoreGui")
+    local parentGui = (okh and h) or game:GetService("CoreGui")
 
     local gui = Instance.new("ScreenGui")
     gui.Name = "VeniceConsumiveis"
@@ -256,18 +288,29 @@ local function boot()
     head.Size = UDim2.new(1, 0, 0, 46)
     head.BackgroundColor3 = Color3.fromRGB(32, 36, 42)
     head.BorderSizePixel = 0
+    head.Active = true
     head.Parent = main
     local hc = Instance.new("UICorner"); hc.CornerRadius = UDim.new(0, 12); hc.Parent = head
 
+    local grip = Instance.new("TextLabel")
+    grip.Size = UDim2.fromOffset(16, 46)
+    grip.Position = UDim2.fromOffset(6, 0)
+    grip.BackgroundTransparency = 1
+    grip.Font = Enum.Font.GothamBold
+    grip.TextSize = 16
+    grip.TextColor3 = Color3.fromRGB(110, 120, 132)
+    grip.Text = "⠿"
+    grip.Parent = head
+
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -90, 1, 0)
-    title.Position = UDim2.fromOffset(14, 0)
+    title.Size = UDim2.new(1, -100, 1, 0)
+    title.Position = UDim2.fromOffset(24, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
     title.TextSize = 15
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(235, 240, 245)
-    title.Text = "Venice/ntS  ·  v17"
+    title.Text = "Venice/ntS  ·  v19"
     title.Parent = head
 
     local hide = Instance.new("TextButton")
@@ -282,6 +325,47 @@ local function boot()
     hide.Parent = head
     local hdc = Instance.new("UICorner"); hdc.CornerRadius = UDim.new(0, 6); hdc.Parent = hide
 
+    --=========== ARRASTO ===========
+    local dragging, dragStart, startPos = false, nil, nil
+
+    local function clampPos()
+        local vp = (cam and cam.ViewportSize) or Vector2.new(400, 700)
+        local p = main.Position
+        main.Position = UDim2.new(0.5,
+            math.clamp(p.X.Offset, -vp.X / 2 + 60, vp.X / 2 - 60), 0.5,
+            math.clamp(p.Y.Offset, -vp.Y / 2 + 40, vp.Y / 2 - 40))
+    end
+
+    local function startDrag(input)
+        if input.UserInputType ~= Enum.UserInputType.MouseButton1
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        dragging = true
+        dragStart = input.Position
+        startPos = main.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then
+                dragging = false
+                clampPos()
+            end
+        end)
+    end
+
+    head.InputBegan:Connect(startDrag)
+    main.InputBegan:Connect(function(input)
+        local o = input.Position
+        startDrag(input)
+    end)
+
+    UIS.InputChanged:Connect(function(input)
+        if not dragging then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement
+            and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = input.Position - dragStart
+        local s = us.Scale > 0 and us.Scale or 1
+        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X / s,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y / s)
+    end)
+
     local scroll = Instance.new("ScrollingFrame")
     scroll.Size = UDim2.new(1, -20, 0, 200)
     scroll.Position = UDim2.fromOffset(10, 54)
@@ -293,10 +377,10 @@ local function boot()
     local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0, 8); sc.Parent = scroll
     local lay = Instance.new("UIListLayout"); lay.Padding = UDim.new(0, 4); lay.Parent = scroll
 
-    local function autoBtn(y, txt, color)
+    local function autoBtn(x, txt, color)
         local b = Instance.new("TextButton")
         b.Size = UDim2.new(0.5, -15, 0, 34)
-        b.Position = UDim2.fromOffset(y, 262)
+        b.Position = UDim2.fromOffset(x, 262)
         b.BackgroundColor3 = color
         b.BorderSizePixel = 0
         b.Font = Enum.Font.GothamBold
@@ -377,8 +461,10 @@ local function boot()
         local a, s = expBuff()
         log("diag exp=" .. tostring(a) .. " t=" .. tostring(s))
         log("labels: " .. (#expLabels > 0 and table.concat(expLabels, " | ") or "nenhum"))
-        log("item exp: " .. tostring(expItem() and expItem().Name))
-        log("item ovo: " .. tostring(eggItem() and eggItem().Name))
+        local e = expItem()
+        log("item exp: " .. tostring(e and e.Name))
+        local g = eggItem()
+        log("item ovo: " .. tostring(g and g.Name))
     end)
 
     reb.MouseButton1Click:Connect(function()
@@ -417,75 +503,78 @@ local function boot()
 
     refresh = function()
         for _, c in ipairs(scroll:GetChildren()) do
-            if c:IsA("Frame") then c:Destroy() end
+            if c:IsA("Frame") then pcall(function() c:Destroy() end) end
         end
         local list = items()
         for i, t in ipairs(list) do
-            local row = Instance.new("Frame")
-            row.Size = UDim2.new(1, -8, 0, 40)
-            row.Position = UDim2.fromOffset(4, (i - 1) * 44 + 4)
-            row.BackgroundColor3 = Color3.fromRGB(28, 31, 36)
-            row.BorderSizePixel = 0
-            row.Parent = scroll
-            local rcc = Instance.new("UICorner"); rcc.CornerRadius = UDim.new(0, 6); rcc.Parent = row
+            pcall(function()
+                local row = Instance.new("Frame")
+                row.Size = UDim2.new(1, -8, 0, 40)
+                row.Position = UDim2.fromOffset(4, (i - 1) * 44 + 4)
+                row.BackgroundColor3 = Color3.fromRGB(28, 31, 36)
+                row.BorderSizePixel = 0
+                row.Parent = scroll
+                local rcc = Instance.new("UICorner"); rcc.CornerRadius = UDim.new(0, 6); rcc.Parent = row
 
-            local ic = Instance.new("ImageLabel")
-            ic.Size = UDim2.fromOffset(32, 32)
-            ic.Position = UDim2.fromOffset(4, 4)
-            ic.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
-            ic.Image = getIcon(t)
-            ic.Parent = row
-            local icc = Instance.new("UICorner"); icc.CornerRadius = UDim.new(0, 5); icc.Parent = ic
+                local ic = Instance.new("ImageLabel")
+                ic.Size = UDim2.fromOffset(32, 32)
+                ic.Position = UDim2.fromOffset(4, 4)
+                ic.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
+                ic.Image = getIcon(t)
+                ic.Parent = row
+                local icc = Instance.new("UICorner"); icc.CornerRadius = UDim.new(0, 5); icc.Parent = ic
 
-            local nm = Instance.new("TextLabel")
-            nm.Size = UDim2.new(1, -170, 0, 18)
-            nm.Position = UDim2.fromOffset(42, 3)
-            nm.BackgroundTransparency = 1
-            nm.Font = Enum.Font.Gotham
-            nm.TextSize = 11
-            nm.TextXAlignment = Enum.TextXAlignment.Left
-            nm.TextTruncate = Enum.TextTruncate.AtEnd
-            nm.TextColor3 = Color3.fromRGB(228, 234, 240)
-            nm.Text = t.Name
-            nm.Parent = row
+                local nm = Instance.new("TextLabel")
+                nm.Size = UDim2.new(1, -170, 0, 18)
+                nm.Position = UDim2.fromOffset(42, 3)
+                nm.BackgroundTransparency = 1
+                nm.Font = Enum.Font.Gotham
+                nm.TextSize = 11
+                nm.TextXAlignment = Enum.TextXAlignment.Left
+                nm.TextTruncate = Enum.TextTruncate.AtEnd
+                nm.TextColor3 = Color3.fromRGB(228, 234, 240)
+                nm.Text = t.Name
+                nm.Parent = row
 
-            local ct = Instance.new("TextLabel")
-            ct.Size = UDim2.new(1, -170, 0, 14)
-            ct.Position = UDim2.fromOffset(42, 22)
-            ct.BackgroundTransparency = 1
-            ct.Font = Enum.Font.Code
-            ct.TextSize = 10
-            ct.TextXAlignment = Enum.TextXAlignment.Left
-            ct.TextColor3 = Color3.fromRGB(130, 190, 150)
-            ct.Text = "x" .. tostring(getCount(t) or "?")
-            ct.Parent = row
+                local ct = Instance.new("TextLabel")
+                ct.Size = UDim2.new(1, -170, 0, 14)
+                ct.Position = UDim2.fromOffset(42, 22)
+                ct.BackgroundTransparency = 1
+                ct.Font = Enum.Font.Code
+                ct.TextSize = 10
+                ct.TextXAlignment = Enum.TextXAlignment.Left
+                ct.TextColor3 = Color3.fromRGB(130, 190, 150)
+                ct.Text = "x" .. tostring(getCount(t) or "?")
+                ct.Parent = row
 
-            local bx = 0
-            for _, q in ipairs({ 1, 5, 10 }) do
-                local b = Instance.new("TextButton")
-                b.Size = UDim2.fromOffset(32, 26)
-                b.Position = UDim2.new(1, -112 + bx * 36, 0, 7)
-                b.BackgroundColor3 = Color3.fromRGB(40, 110, 66)
-                b.BorderSizePixel = 0
-                b.Font = Enum.Font.GothamBold
-                b.TextSize = 11
-                b.TextColor3 = Color3.fromRGB(240, 245, 240)
-                b.Text = "x" .. q
-                b.Parent = row
-                local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = b
-                b.MouseButton1Click:Connect(function()
-                    local n = fire(t, q)
-                    log(t.Name .. " x" .. n)
-                end)
-                bx = bx + 1
-            end
+                local bx = 0
+                for _, q in ipairs({ 1, 5, 10 }) do
+                    local b = Instance.new("TextButton")
+                    b.Size = UDim2.fromOffset(32, 26)
+                    b.Position = UDim2.new(1, -112 + bx * 36, 0, 7)
+                    b.BackgroundColor3 = Color3.fromRGB(40, 110, 66)
+                    b.BorderSizePixel = 0
+                    b.Font = Enum.Font.GothamBold
+                    b.TextSize = 11
+                    b.TextColor3 = Color3.fromRGB(240, 245, 240)
+                    b.Text = "x" .. q
+                    b.Parent = row
+                    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = b
+                    b.MouseButton1Click:Connect(function()
+                        local n = fire(t, q)
+                        log(t.Name .. " x" .. n)
+                    end)
+                    bx = bx + 1
+                end
+            end)
         end
         scroll.CanvasSize = UDim2.fromOffset(0, math.max(#list * 44 + 8, 200))
     end
 
     refresh()
-    log(Event and "v17 pronta." or "consumeBoostEvent AUSENTE")
-    log("spooky: " .. tostring(expItem() and expItem().Name))
+    log(Event and "v19 pronta." or "consumeBoostEvent AUSENTE")
+    local ex = expItem()
+    log("spooky: " .. tostring(ex and ex.Name))
 
     _G.__VEGG = { Destroy = function()
         Running = false
@@ -501,7 +590,7 @@ if not ok then
     sg.Name = "VeniceErro"
     sg.Parent = (okh and h) or game:GetService("CoreGui")
     local f = Instance.new("TextLabel")
-    f.Size = UDim2.new(1, -40, 0, 220)
+    f.Size = UDim2.new(1, -40, 0, 180)
     f.Position = UDim2.new(0, 20, 0, 80)
     f.BackgroundColor3 = Color3.fromRGB(30, 20, 20)
     f.BorderSizePixel = 0
