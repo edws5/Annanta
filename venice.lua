@@ -1,6 +1,6 @@
---=== Muscle Legends :: Spooky Sync (Venice v5) ===--
-if _G.__VNEETOLA then pcall(function() _G.__VNEETOLA:Destroy() end) end
-_G.__VNEETOLA = nil
+--=== Muscle Legends :: neetola Sync (ANNANTA V505) ===--
+if _G.__VANNANTA then pcall(function() _G.__VANNANTA:Destroy() end) end
+_G.__VANNANTA = nil
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
@@ -8,17 +8,19 @@ local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
 local NAME = "Spooky XP Elixir I"
+local CICLO = 3
 local Event = RS:FindFirstChild("rEvents") and RS.rEvents:FindFirstChild("consumeBoostEvent")
 local Running = true
 local Logs, logLabel, statusLbl, countLbl, main, pill, autoBtn
 
 local Tracker, TrackerName, LastVal, LastAt, Falhas = nil, nil, nil, 0, 0
+local semItem = false
 
 local function log(m)
     Logs[#Logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(m)
     while #Logs > 8 do table.remove(Logs, 1) end
     if logLabel then logLabel.Text = table.concat(Logs, "\n") end
-    print("[NEETOLA] " .. tostring(m))
+    print("[ANNANTA] " .. tostring(m))
 end
 
 local function fmt(s)
@@ -169,24 +171,43 @@ local function countOf()
     return n
 end
 
-local function fire(n)
+-- so o timer do spooky, com prioridade para o da HUD
+local function candidatos()
+    local out = {}
+    for _, t in ipairs(timers()) do
+        if nearSpooky(t.path) then
+            out[#out + 1] = {
+                val = t.val, path = t.path, nome = t.nome,
+                prio = t.path:lower():find("itemsnewmenu") and 2 or 1
+            }
+        end
+    end
+    table.sort(out, function(a, b) return a.prio < b.prio end)
+    return out
+end
+
+local function fire(n, quiet)
     local it = item()
-    if not it then log("sem elixir I"); return false end
+    if not it then
+        if not quiet or not semItem then log("sem elixir I") end
+        semItem = true
+        return false
+    end
+    if semItem then log("elixir voltou"); semItem = false end
     if not Event then log("remote ausente"); return false end
     local ok = pcall(function() Event:FireServer(it, n or 1) end)
-    task.wait(0.6)
     return ok
 end
 
 local function adotar(t)
     Tracker, TrackerName = t.path, t.nome
     LastVal, LastAt, Falhas = t.val, os.clock(), 0
-    log("timer adotado: " .. fmt(t.val))
+    log("timer spooky: " .. fmt(t.val))
 end
 
 local function rebind()
     if not LastVal then return false end
-    for _, t in ipairs(timers()) do
+    for _, t in ipairs(candidatos()) do
         if t.nome == TrackerName and math.abs(t.val - LastVal) <= 4 then
             adotar(t)
             return true
@@ -195,36 +216,20 @@ local function rebind()
     return false
 end
 
-local function decreasing()
-    local first = {}
-    for _, t in ipairs(timers()) do first[t.path] = t.val end
-    task.wait(2)
-    local out = {}
-    for _, t in ipairs(timers()) do
-        local prev = first[t.path]
-        if prev and t.val < prev and (prev - t.val) <= 4 then out[#out + 1] = t end
-    end
-    return out
-end
-
 local function locate()
-    Tracker, TrackerName, LastVal, Falhas = nil, nil, nil, 0
-    if not fire(1) then return false end
     for _ = 1, 5 do
-        local dec = decreasing()
-        for _, t in ipairs(dec) do
-            if nearSpooky(t.path) then adotar(t); return true end
-        end
-        if #dec == 1 then adotar(dec[1]); return true end
-        local todos = timers()
-        if #todos == 1 then adotar(todos[1]); return true end
+        local lista = candidatos()
+        if lista[1] and lista[1].prio == 1 then adotar(lista[1]); return true end
+        task.wait(1)
     end
-    log("nao localizei o timer")
+    local lista = candidatos()
+    if lista[1] then adotar(lista[1]); return true end
     return false
 end
 
-local S = { on = false, lastFire = 0, semBuff = 0 }
+local S = { on = false }
 
+-- leitor: so o timer adotado
 task.spawn(function()
     while Running do
         task.wait(1)
@@ -246,44 +251,23 @@ task.spawn(function()
                         t = math.max(0, LastVal - (now - LastAt))
                         estimando = true
                     else
-                        log("timer perdido")
                         Tracker = nil
                     end
                 end
             end
 
-            if not t and not Tracker then
-                local icon = spookyIcon()
-                local lista = timers()
-                if icon or #lista > 0 then
-                    S.semBuff = 0
-                    if #lista > 0 then
-                        statusLbl.Text = "?" .. fmt(lista[1].val)
-                        statusLbl.TextColor3 = Color3.fromRGB(200, 190, 120)
-                    else
-                        statusLbl.Text = "buff ativo"
-                        statusLbl.TextColor3 = Color3.fromRGB(200, 190, 120)
-                    end
-                    if (now - S.lastFire) > 18 then
-                        S.lastFire = now
-                        log("relocalizando")
-                        task.spawn(locate)
-                    end
-                else
-                    S.semBuff += 1
-                    statusLbl.Text = "sem buff (" .. S.semBuff .. ")"
+            if not Tracker then
+                if not locate() then
+                    statusLbl.Text = "aguardando spooky"
                     statusLbl.TextColor3 = Color3.fromRGB(150, 150, 160)
-                    if S.semBuff >= 3 and (now - S.lastFire) > 25 then
-                        S.lastFire = now
-                        S.semBuff = 0
-                        log("consumido (buff ausente)")
-                        task.spawn(locate)
+                    if pill.Visible then
+                        pill.Text = "ANNANTA"
+                        pill.BackgroundColor3 = Color3.fromRGB(70, 62, 44)
                     end
                 end
             end
 
             if t then
-                S.semBuff = 0
                 local cor
                 if estimando then
                     statusLbl.Text = "~" .. fmt(t)
@@ -293,19 +277,22 @@ task.spawn(function()
                     cor = t <= 20 and Color3.fromRGB(255, 170, 90) or Color3.fromRGB(120, 220, 150)
                 end
                 statusLbl.TextColor3 = cor
-
                 if pill.Visible then
                     pill.Text = fmt(t)
                     pill.BackgroundColor3 = cor
                 end
-
-                if t <= 1 and (now - S.lastFire) > 15 then
-                    S.lastFire = now
-                    log("consumido no fim")
-                    Tracker, LastVal = nil, nil
-                    task.spawn(locate)
-                end
             end
+        end
+    end
+end)
+
+-- disparo: cadencia fixa
+task.spawn(function()
+    while Running do
+        task.wait(0.2)
+        if S.on then
+            fire(1)
+            task.wait(CICLO)
         end
     end
 end)
@@ -322,7 +309,7 @@ local function boot()
     Logs = {}
     local okh, h = pcall(function() return gethui() end)
     local gui = Instance.new("ScreenGui")
-    gui.Name = "VeniceSpooky"
+    gui.Name = "VeniceAnnanta"
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
     gui.DisplayOrder = 999
@@ -336,7 +323,7 @@ local function boot()
     pill.Font = Enum.Font.Code
     pill.TextSize = 13
     pill.TextColor3 = Color3.fromRGB(240, 255, 245)
-    pill.Text = "NEETOLA"
+    pill.Text = "ANNANTA"
     pill.Visible = false
     pill.Parent = gui
     local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(1, 0); pc.Parent = pill
@@ -368,7 +355,7 @@ local function boot()
     title.TextSize = 13
     title.TextXAlignment = Enum.TextXAlignment.Left
     title.TextColor3 = Color3.fromRGB(230, 226, 240)
-    title.Text = "⠿  Venice/neetola · Spooky v5"
+    title.Text = "⠿  Venice/ANNANTA · ANNANTA V505"
     title.Parent = head
 
     local close = Instance.new("TextButton")
@@ -454,27 +441,23 @@ local function boot()
         S.on = not S.on
         autoBtn.Text = "AUTO: " .. (S.on and "ON" or "OFF")
         autoBtn.BackgroundColor3 = S.on and Color3.fromRGB(58, 130, 86) or Color3.fromRGB(46, 42, 54)
-        S.lastFire, S.semBuff = 0, 0
         log("auto " .. (S.on and "ON" or "OFF"))
-        if S.on and not Tracker then task.spawn(locate) end
+        if S.on then task.spawn(locate) end
     end)
 
     manual.MouseButton1Click:Connect(function()
-        S.lastFire = os.clock()
         log("manual 1")
-        task.spawn(locate)
+        fire(1)
     end)
 
     scanBtn.MouseButton1Click:Connect(function()
         log("tracker: " .. tostring(Tracker))
-        for _, t in ipairs(timers()) do
-            log("t " .. t.val .. " " .. (nearSpooky(t.path) and "SPOOKY " or "") .. t.path)
+        for _, t in ipairs(candidatos()) do
+            log("spooky " .. t.val .. " prio" .. t.prio .. " " .. t.path)
         end
-        local dec = decreasing()
-        log("caindo: " .. #dec)
+        log("total na tela: " .. #timers())
     end)
 
-    -- recolher sem parar
     close.MouseButton1Click:Connect(function()
         main.Visible = false
         pill.Visible = true
@@ -485,8 +468,8 @@ local function boot()
     pill.MouseButton1Down:Connect(function() downAt = os.clock() end)
     pill.MouseButton1Click:Connect(function()
         if arrastou then arrastou = false; return end
-        if os.clock() - downAt >= 0.8 then
-            _G.__VNEETOLA.Destroy()
+        if os.clock() - downAt >= 5.5 then
+            _G.__VANNANTA.Destroy()
             return
         end
         main.Visible = true
@@ -509,13 +492,13 @@ local function boot()
     logLabel.Parent = main
     local lc = Instance.new("UICorner"); lc.CornerRadius = UDim.new(0, 8); lc.Parent = logLabel
 
-    log(Event and "v5 pronta." or "remote ausente")
+    log(Event and "V505 @." or "remote ausente")
     log("item: " .. tostring(item() and item().Name))
 
-    _G.__VNEETOLA = { Destroy = function()
+    _G.__VANNANTA = { Destroy = function()
         Running = false
         pcall(function() gui:Destroy() end)
-        _G.__VNEETOLA = nil
+        _G.__VANNANTA = nil
     end }
 end
 
