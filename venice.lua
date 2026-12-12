@@ -1,585 +1,521 @@
---=== Muscle Legends :: Consumiveis (Venice v19) ===--
-if _G.__VEGG then pcall(function() _G.__VEGG:Destroy() end) end
-_G.__VEGG = nil
+--=== Muscle Legends :: Spooky Sync (Venice v5) ===--
+if _G.__VNEETOLA then pcall(function() _G.__VNEETOLA:Destroy() end) end
+_G.__VNEETOLA = nil
 
 local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
-local CONFIG = { ICON = 112737554168952, EGG_QTY = 10, EGG_WAIT = 1200, EXP_GUARD = 25, EXP_FLOOR = 900 }
-local Running = true
+local NAME = "Spooky XP Elixir I"
 local Event = RS:FindFirstChild("rEvents") and RS.rEvents:FindFirstChild("consumeBoostEvent")
-local Logs, logLabel, refresh
+local Running = true
+local Logs, logLabel, statusLbl, countLbl, main, pill, autoBtn
+
+local Tracker, TrackerName, LastVal, LastAt, Falhas = nil, nil, nil, 0, 0
+
+local function log(m)
+    Logs[#Logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(m)
+    while #Logs > 8 do table.remove(Logs, 1) end
+    if logLabel then logLabel.Text = table.concat(Logs, "\n") end
+    print("[NEETOLA] " .. tostring(m))
+end
 
 local function fmt(s)
     s = math.max(0, math.floor(tonumber(s) or 0))
     return string.format("%02d:%02d", math.floor(s / 60), s % 60)
 end
 
-local function log(m)
-    Logs[#Logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(m)
-    while #Logs > 7 do table.remove(Logs, 1) end
-    if logLabel then logLabel.Text = table.concat(Logs, "\n") end
-    print("[VEGG] " .. tostring(m))
+local function folder() return LP:FindFirstChild("consumablesFolder") end
+
+local function item()
+    local f = folder()
+    if not f then return nil end
+    local t = f:FindFirstChild(NAME)
+    if t then return t end
+    for _, c in ipairs(f:GetChildren()) do
+        local l = string.lower(c.Name)
+        local isExp = l:find("spooky") or l:find("assustador")
+        if isExp and l:match("[%s_]i$") and not l:match("ii$") then return c end
+    end
+    return nil
 end
 
---================ ITENS ================
-local SKIP = { "stomp", "ground slam", "treino", "training" }
+local function parse(txt)
+    if not txt then return nil end
+    local a, b = tostring(txt):match("^%s*(%d+):(%d%d)%s*$")
+    if a then return tonumber(a) * 60 + tonumber(b) end
+    return nil
+end
 
-local function rawList()
+local function roots()
     local out = {}
-    local f = LP:FindFirstChild("consumablesFolder")
-    if not f then return out end
-    for _, t in ipairs(f:GetChildren()) do
-        local l = string.lower(t.Name)
-        local skip = false
-        for _, s in ipairs(SKIP) do if l:find(s, 1, true) then skip = true; break end end
-        if not skip then out[#out + 1] = t end
+    local pg = LP:FindFirstChild("PlayerGui")
+    if pg then out[#out + 1] = pg end
+    local okc, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okc and cg then out[#out + 1] = cg end
+    return out
+end
+
+local function walkAll(class, onHit)
+    for _, r in ipairs(roots()) do
+        local function walk(o, d)
+            if d > 9 then return end
+            local ok, kids = pcall(function() return o:GetChildren() end)
+            if not ok then return end
+            for _, c in ipairs(kids) do
+                local is = false
+                pcall(function() is = c:IsA(class) end)
+                if is then
+                    local okv, vis = pcall(function() return c.Visible end)
+                    if okv and vis then onHit(c) end
+                end
+                walk(c, d + 1)
+            end
+        end
+        walk(r, 0)
+    end
+end
+
+local function resolve(path)
+    local cur
+    for _, seg in ipairs(string.split(path, ".")) do
+        local ok, nxt = pcall(function()
+            return cur and cur:FindFirstChild(seg) or game:FindFirstChild(seg)
+        end)
+        if not ok or not nxt then return nil end
+        cur = nxt
+    end
+    return cur
+end
+
+local function timers()
+    local out = {}
+    walkAll("TextLabel", function(l)
+        local ok, raw = pcall(function() return l.Text end)
+        if ok then
+            local v = parse(raw)
+            if v and v <= 900 then
+                local okp, p = pcall(function() return l:GetFullName() end)
+                if okp then out[#out + 1] = { val = v, path = p, nome = l.Name } end
+            end
+        end
+    end)
+    return out
+end
+
+local function texId(t)
+    if not t then return nil end
+    local ok, v = pcall(function() return t.TextureId end)
+    if ok and type(v) == "string" then return v:match("(%d+)") end
+    return nil
+end
+
+local function nearSpooky(path)
+    local node = resolve(path)
+    if not node then return false end
+    local id = texId(item())
+    for _ = 1, 5 do
+        node = node.Parent
+        if not node then break end
+        local okp, p = pcall(function() return node:GetFullName() end)
+        if okp and (p:lower():find("spook") or p:lower():find("assust")) then return true end
+        if id then
+            local ok, ds = pcall(function() return node:GetDescendants() end)
+            if ok then
+                for _, d in ipairs(ds) do
+                    if d:IsA("ImageLabel") then
+                        local oki, im = pcall(function() return d.Image end)
+                        if oki and type(im) == "string" and im:find(id, 1, true) then return true end
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+local function spookyIcon()
+    local id = texId(item())
+    local hit
+    if id then
+        walkAll("ImageLabel", function(im)
+            if hit then return end
+            local ok, img = pcall(function() return im.Image end)
+            if ok and type(img) == "string" and img:find(id, 1, true) then
+                local okp, p = pcall(function() return im:GetFullName() end)
+                if okp and not p:lower():find("itemsnewmenu") then hit = im end
+            end
+        end)
+    end
+    return hit
+end
+
+local function countOf()
+    local it = item()
+    if not it then return nil end
+    local n
+    walkAll("TextLabel", function(l)
+        if n then return end
+        local okp, p = pcall(function() return l:GetFullName() end)
+        if okp and (p:lower():find("spooky") or p:lower():find("assust")) then
+            local okt, tx = pcall(function() return l.Text end)
+            if okt then
+                local v = tonumber(tostring(tx):match("x?%s*(%d+)"))
+                if v then n = v end
+            end
+        end
+    end)
+    return n
+end
+
+local function fire(n)
+    local it = item()
+    if not it then log("sem elixir I"); return false end
+    if not Event then log("remote ausente"); return false end
+    local ok = pcall(function() Event:FireServer(it, n or 1) end)
+    task.wait(0.6)
+    return ok
+end
+
+local function adotar(t)
+    Tracker, TrackerName = t.path, t.nome
+    LastVal, LastAt, Falhas = t.val, os.clock(), 0
+    log("timer adotado: " .. fmt(t.val))
+end
+
+local function rebind()
+    if not LastVal then return false end
+    for _, t in ipairs(timers()) do
+        if t.nome == TrackerName and math.abs(t.val - LastVal) <= 4 then
+            adotar(t)
+            return true
+        end
+    end
+    return false
+end
+
+local function decreasing()
+    local first = {}
+    for _, t in ipairs(timers()) do first[t.path] = t.val end
+    task.wait(2)
+    local out = {}
+    for _, t in ipairs(timers()) do
+        local prev = first[t.path]
+        if prev and t.val < prev and (prev - t.val) <= 4 then out[#out + 1] = t end
     end
     return out
 end
 
-local function items()
-    local all = rawList()
-    local tools = {}
-    for _, t in ipairs(all) do
-        if t:IsA("Tool") then tools[#tools + 1] = t end
-    end
-    local use = (#tools > 0) and tools or all
-    table.sort(use, function(a, b) return a.Name < b.Name end)
-    return use
-end
-
-local function getCount(t)
-    local ok, v = pcall(function()
-        for _, c in ipairs(t:GetChildren()) do
-            if c:IsA("ValueBase") then return c.Value end
+local function locate()
+    Tracker, TrackerName, LastVal, Falhas = nil, nil, nil, 0
+    if not fire(1) then return false end
+    for _ = 1, 5 do
+        local dec = decreasing()
+        for _, t in ipairs(dec) do
+            if nearSpooky(t.path) then adotar(t); return true end
         end
-        for _, k in ipairs({ "Amount", "Count", "Quantity", "Qtd" }) do
-            local a = t:GetAttribute(k)
-            if type(a) == "number" then return a end
-        end
-        return nil
-    end)
-    if ok then return v end
-    return nil
-end
-
-local function assetUrl(id)
-    local n = tostring(id):match("(%d+)")
-    if n then return "rbxthumb://type=Asset&id=" .. n .. "&w=150&h=150" end
-    return ""
-end
-
-local function getIcon(t)
-    local ok, tex = pcall(function() return t.TextureId end)
-    if ok and type(tex) == "string" and tex ~= "" then
-        local u = assetUrl(tex)
-        if u ~= "" then return u end
+        if #dec == 1 then adotar(dec[1]); return true end
+        local todos = timers()
+        if #todos == 1 then adotar(todos[1]); return true end
     end
-    local okd, list = pcall(function() return t:GetDescendants() end)
-    if okd and list then
-        for _, c in ipairs(list) do
-            if c:IsA("Decal") or c:IsA("Texture") or c:IsA("ImageLabel") then
-                local ok2, tx = pcall(function() return c.Texture end)
-                if ok2 and type(tx) == "string" and tx ~= "" then
-                    local u = assetUrl(tx)
-                    if u ~= "" then return u end
-                end
-            end
-        end
-    end
-    return ""
+    log("nao localizei o timer")
+    return false
 end
 
-local function isExpName(n)
-    local l = string.lower(n)
-    return l:find("assustador") or l:find("spooky") or l:find("exp") or l:find("xp")
-end
-
-local function expItem()
-    local fallback
-    for _, t in ipairs(items()) do
-        if isExpName(t.Name) then
-            local l = string.lower(t.Name)
-            if l:match("[%s_]i$") and not l:match("ii$") then return t end
-            fallback = fallback or t
-        end
-    end
-    return fallback
-end
-
-local function eggItem()
-    for _, t in ipairs(items()) do
-        local l = string.lower(t.Name)
-        if l:find("ovo") or l:find("protein") or l:find("proteic") then return t end
-    end
-    return nil
-end
-
---================ LEITURA DO BUFF ================
-local function parseTime(txt)
-    if not txt then return nil end
-    local h = tonumber(txt:match("(%d+)%s*[hH]"))
-    local m = tonumber(txt:match("(%d+)%s*[mM]"))
-    local s = tonumber(txt:match("(%d+)%s*[sS]"))
-    if not (h or m or s) then return nil end
-    return (h or 0) * 3600 + (m or 0) * 60 + (s or 0)
-end
-
-local STRONG = { "exp", "xp", "assustador", "spooky" }
-local expLabels = {}
-
-local function expBuff()
-    local active, secs = false, nil
-    local pg = LP:FindFirstChild("PlayerGui")
-    if not pg then return false, nil end
-    expLabels = {}
-    local list = {}
-    local function walk(o, d)
-        if d > 6 then return end
-        for _, c in ipairs(o:GetChildren()) do
-            if c:IsA("TextLabel") then list[#list + 1] = c end
-            walk(c, d + 1)
-        end
-    end
-    walk(pg, 0)
-    for _, l in ipairs(list) do
-        if l.Visible then
-            local raw = l.Text or ""
-            local t = string.lower(raw)
-            local hit = false
-            for _, w in ipairs(STRONG) do if t:find(w, 1, true) then hit = true; break end end
-            if not hit and t:find("pet", 1, true) and t:find("%%") then hit = true end
-            if hit then
-                expLabels[#expLabels + 1] = raw
-                active = true
-                local v = parseTime(raw)
-                if not v then
-                    local box = l.Parent
-                    if box then
-                        for _, sib in ipairs(box:GetChildren()) do
-                            if sib:IsA("TextLabel") then
-                                local sv = parseTime(sib.Text)
-                                if sv then v = sv; break end
-                            end
-                        end
-                    end
-                end
-                if v then secs = v end
-                break
-            end
-        end
-    end
-    return active, secs
-end
-
---================ DISPARO ================
-local function fire(t, qty)
-    if not Event then log("remote ausente"); return 0 end
-    if not t then log("item nao achado"); return 0 end
-    local used, left = 0, qty
-    while left > 0 and Running do
-        local chunk = math.min(5, left)
-        pcall(function() Event:FireServer(t, chunk) end)
-        used = used + chunk
-        left = left - chunk
-        if left > 0 then task.wait(0.25) end
-    end
-    task.wait(0.4)
-    if refresh then refresh() end
-    return used
-end
-
---================ AUTOS ================
-local EGG = { on = false, nextAt = 0 }
-local EXP = { on = false, onAt = 0, lastFire = 0, wasActive = false, everActive = false, fixed = false }
+local S = { on = false, lastFire = 0, semBuff = 0 }
 
 task.spawn(function()
     while Running do
         task.wait(1)
-        if EGG.on and os.clock() >= EGG.nextAt then
-            local it = eggItem()
-            local n = fire(it, CONFIG.EGG_QTY)
-            log("ovo x" .. n)
-            EGG.nextAt = os.clock() + CONFIG.EGG_WAIT
-        end
-    end
-end)
-
-task.spawn(function()
-    while Running do
-        task.wait(1)
-        if EXP.on then
+        if S.on then
             local now = os.clock()
-            local active, secs = expBuff()
+            local t, estimando = nil, false
 
-            if active then
-                EXP.wasActive = true
-                EXP.everActive = true
-                EXP.fixed = false
-                if expInfo then expInfo.Text = "buff ativo " .. (secs and fmt(secs) or "--:--") end
-            else
-                if not EXP.everActive and (now - EXP.onAt) > CONFIG.EXP_FLOOR then
-                    EXP.fixed = true
-                    log("leitura falhou, modo 15 min")
-                end
-                local ready
-                if EXP.fixed then
-                    ready = (now - EXP.lastFire) >= CONFIG.EXP_FLOOR
+            if Tracker then
+                local obj = resolve(Tracker)
+                local v = obj and parse(obj.Text)
+                if v then
+                    LastVal, LastAt, Falhas = v, now, 0
+                    t = v
                 else
-                    ready = (now - EXP.lastFire) >= CONFIG.EXP_GUARD and (EXP.wasActive or not EXP.everActive)
-                end
-                if ready then
-                    local it = expItem()
-                    if it then
-                        fire(it, 1)
-                        EXP.lastFire = now
-                        EXP.wasActive = false
-                        log("spooky 1x (" .. it.Name .. ")")
+                    Falhas += 1
+                    if rebind() then
+                        t = LastVal
+                    elseif Falhas <= 8 and LastVal then
+                        t = math.max(0, LastVal - (now - LastAt))
+                        estimando = true
                     else
-                        log("spooky sem estoque")
-                        EXP.lastFire = now
+                        log("timer perdido")
+                        Tracker = nil
                     end
-                elseif expInfo then
-                    expInfo.Text = EXP.fixed and ("modo fixo " .. fmt(CONFIG.EXP_FLOOR - (now - EXP.lastFire)))
-                        or (EXP.wasActive and "buff caiu, disparando" or "aguardando buff")
+                end
+            end
+
+            if not t and not Tracker then
+                local icon = spookyIcon()
+                local lista = timers()
+                if icon or #lista > 0 then
+                    S.semBuff = 0
+                    if #lista > 0 then
+                        statusLbl.Text = "?" .. fmt(lista[1].val)
+                        statusLbl.TextColor3 = Color3.fromRGB(200, 190, 120)
+                    else
+                        statusLbl.Text = "buff ativo"
+                        statusLbl.TextColor3 = Color3.fromRGB(200, 190, 120)
+                    end
+                    if (now - S.lastFire) > 18 then
+                        S.lastFire = now
+                        log("relocalizando")
+                        task.spawn(locate)
+                    end
+                else
+                    S.semBuff += 1
+                    statusLbl.Text = "sem buff (" .. S.semBuff .. ")"
+                    statusLbl.TextColor3 = Color3.fromRGB(150, 150, 160)
+                    if S.semBuff >= 3 and (now - S.lastFire) > 25 then
+                        S.lastFire = now
+                        S.semBuff = 0
+                        log("consumido (buff ausente)")
+                        task.spawn(locate)
+                    end
+                end
+            end
+
+            if t then
+                S.semBuff = 0
+                local cor
+                if estimando then
+                    statusLbl.Text = "~" .. fmt(t)
+                    cor = Color3.fromRGB(230, 140, 90)
+                else
+                    statusLbl.Text = fmt(t)
+                    cor = t <= 20 and Color3.fromRGB(255, 170, 90) or Color3.fromRGB(120, 220, 150)
+                end
+                statusLbl.TextColor3 = cor
+
+                if pill.Visible then
+                    pill.Text = fmt(t)
+                    pill.BackgroundColor3 = cor
+                end
+
+                if t <= 1 and (now - S.lastFire) > 15 then
+                    S.lastFire = now
+                    log("consumido no fim")
+                    Tracker, LastVal = nil, nil
+                    task.spawn(locate)
                 end
             end
         end
     end
 end)
 
---================ GUI ================
+task.spawn(function()
+    while Running do
+        task.wait(1)
+        local c = countOf()
+        countLbl.Text = "elixir I: x" .. (c and tostring(c) or "?")
+    end
+end)
+
 local function boot()
     Logs = {}
     local okh, h = pcall(function() return gethui() end)
-    local parentGui = (okh and h) or game:GetService("CoreGui")
-
     local gui = Instance.new("ScreenGui")
-    gui.Name = "VeniceConsumiveis"
+    gui.Name = "VeniceSpooky"
     gui.ResetOnSpawn = false
     gui.IgnoreGuiInset = true
     gui.DisplayOrder = 999
-    gui.Parent = parentGui
+    gui.Parent = (okh and h) or game:GetService("CoreGui")
 
-    local main = Instance.new("Frame")
-    main.Size = UDim2.fromOffset(340, 440)
+    pill = Instance.new("TextButton")
+    pill.Size = UDim2.fromOffset(64, 28)
+    pill.Position = UDim2.new(0, 12, 0, 100)
+    pill.BackgroundColor3 = Color3.fromRGB(58, 130, 86)
+    pill.BorderSizePixel = 0
+    pill.Font = Enum.Font.Code
+    pill.TextSize = 13
+    pill.TextColor3 = Color3.fromRGB(240, 255, 245)
+    pill.Text = "NEETOLA"
+    pill.Visible = false
+    pill.Parent = gui
+    local pc = Instance.new("UICorner"); pc.CornerRadius = UDim.new(1, 0); pc.Parent = pill
+
+    main = Instance.new("Frame")
+    main.Size = UDim2.fromOffset(280, 250)
     main.Position = UDim2.new(0.5, 0, 0.5, 0)
     main.AnchorPoint = Vector2.new(0.5, 0.5)
-    main.BackgroundColor3 = Color3.fromRGB(24, 26, 30)
+    main.BackgroundColor3 = Color3.fromRGB(22, 20, 26)
     main.BorderSizePixel = 0
     main.Active = true
     main.Parent = gui
     local mc = Instance.new("UICorner"); mc.CornerRadius = UDim.new(0, 12); mc.Parent = main
-    local ms = Instance.new("UIStroke"); ms.Color = Color3.fromRGB(50, 56, 64); ms.Parent = main
-
-    local us = Instance.new("UIScale"); us.Parent = main
-    local cam = workspace.CurrentCamera
-    local function fit()
-        local vp = (cam and cam.ViewportSize) or Vector2.new(400, 700)
-        us.Scale = math.clamp(math.min((vp.X - 24) / 340, (vp.Y - 24) / 440), 0.55, 1.1)
-    end
-    fit()
-    if cam then cam:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
+    local ms = Instance.new("UIStroke"); ms.Color = Color3.fromRGB(58, 48, 70); ms.Parent = main
 
     local head = Instance.new("Frame")
-    head.Size = UDim2.new(1, 0, 0, 46)
-    head.BackgroundColor3 = Color3.fromRGB(32, 36, 42)
+    head.Size = UDim2.new(1, 0, 0, 40)
+    head.BackgroundColor3 = Color3.fromRGB(32, 27, 38)
     head.BorderSizePixel = 0
     head.Active = true
     head.Parent = main
     local hc = Instance.new("UICorner"); hc.CornerRadius = UDim.new(0, 12); hc.Parent = head
 
-    local grip = Instance.new("TextLabel")
-    grip.Size = UDim2.fromOffset(16, 46)
-    grip.Position = UDim2.fromOffset(6, 0)
-    grip.BackgroundTransparency = 1
-    grip.Font = Enum.Font.GothamBold
-    grip.TextSize = 16
-    grip.TextColor3 = Color3.fromRGB(110, 120, 132)
-    grip.Text = "⠿"
-    grip.Parent = head
-
     local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, -100, 1, 0)
-    title.Position = UDim2.fromOffset(24, 0)
+    title.Size = UDim2.new(1, -60, 1, 0)
+    title.Position = UDim2.fromOffset(12, 0)
     title.BackgroundTransparency = 1
     title.Font = Enum.Font.GothamBold
-    title.TextSize = 15
+    title.TextSize = 13
     title.TextXAlignment = Enum.TextXAlignment.Left
-    title.TextColor3 = Color3.fromRGB(235, 240, 245)
-    title.Text = "Venice/ntS  ·  v19"
+    title.TextColor3 = Color3.fromRGB(230, 226, 240)
+    title.Text = "⠿  Venice/neetola · Spooky v5"
     title.Parent = head
 
-    local hide = Instance.new("TextButton")
-    hide.Size = UDim2.fromOffset(64, 26)
-    hide.Position = UDim2.new(1, -74, 0, 10)
-    hide.BackgroundColor3 = Color3.fromRGB(48, 54, 62)
-    hide.BorderSizePixel = 0
-    hide.Font = Enum.Font.GothamBold
-    hide.TextSize = 12
-    hide.TextColor3 = Color3.fromRGB(235, 240, 245)
-    hide.Text = "MIN"
-    hide.Parent = head
-    local hdc = Instance.new("UICorner"); hdc.CornerRadius = UDim.new(0, 6); hdc.Parent = hide
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(30, 30)
+    close.Position = UDim2.new(1, -34, 0, 5)
+    close.BackgroundColor3 = Color3.fromRGB(74, 40, 46)
+    close.BorderSizePixel = 0
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 14
+    close.TextColor3 = Color3.fromRGB(255, 220, 220)
+    close.Text = "✕"
+    close.Parent = head
+    local cc = Instance.new("UICorner"); cc.CornerRadius = UDim.new(0, 8); cc.Parent = close
 
-    --=========== ARRASTO ===========
-    local dragging, dragStart, startPos = false, nil, nil
-
-    local function clampPos()
-        local vp = (cam and cam.ViewportSize) or Vector2.new(400, 700)
-        local p = main.Position
-        main.Position = UDim2.new(0.5,
-            math.clamp(p.X.Offset, -vp.X / 2 + 60, vp.X / 2 - 60), 0.5,
-            math.clamp(p.Y.Offset, -vp.Y / 2 + 40, vp.Y / 2 - 40))
-    end
-
-    local function startDrag(input)
+    local dragging, dragStart, startPos, alvoDrag, arrastou = false, nil, nil, nil, false
+    local function startDrag(input, frame)
         if input.UserInputType ~= Enum.UserInputType.MouseButton1
             and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        dragging = true
+        dragging, alvoDrag, arrastou = true, frame, false
         dragStart = input.Position
-        startPos = main.Position
+        startPos = frame.Position
         input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-                clampPos()
-            end
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
         end)
     end
-
-    head.InputBegan:Connect(startDrag)
-    main.InputBegan:Connect(function(input)
-        local o = input.Position
-        startDrag(input)
-    end)
-
+    head.InputBegan:Connect(function(i) startDrag(i, main) end)
+    main.InputBegan:Connect(function(i) startDrag(i, main) end)
+    pill.InputBegan:Connect(function(i) startDrag(i, pill) end)
     UIS.InputChanged:Connect(function(input)
         if not dragging then return end
         if input.UserInputType ~= Enum.UserInputType.MouseMovement
             and input.UserInputType ~= Enum.UserInputType.Touch then return end
         local d = input.Position - dragStart
-        local s = us.Scale > 0 and us.Scale or 1
-        main.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X / s,
-            startPos.Y.Scale, startPos.Y.Offset + d.Y / s)
+        if math.abs(d.X) + math.abs(d.Y) > 6 then arrastou = true end
+        local f = alvoDrag or main
+        f.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y)
     end)
 
-    local scroll = Instance.new("ScrollingFrame")
-    scroll.Size = UDim2.new(1, -20, 0, 200)
-    scroll.Position = UDim2.fromOffset(10, 54)
-    scroll.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
-    scroll.BorderSizePixel = 0
-    scroll.ScrollBarThickness = 4
-    scroll.CanvasSize = UDim2.new()
-    scroll.Parent = main
-    local sc = Instance.new("UICorner"); sc.CornerRadius = UDim.new(0, 8); sc.Parent = scroll
-    local lay = Instance.new("UIListLayout"); lay.Padding = UDim.new(0, 4); lay.Parent = scroll
+    statusLbl = Instance.new("TextLabel")
+    statusLbl.Size = UDim2.new(1, -20, 0, 38)
+    statusLbl.Position = UDim2.fromOffset(10, 46)
+    statusLbl.BackgroundColor3 = Color3.fromRGB(16, 15, 19)
+    statusLbl.BorderSizePixel = 0
+    statusLbl.Font = Enum.Font.Code
+    statusLbl.TextSize = 24
+    statusLbl.TextColor3 = Color3.fromRGB(150, 150, 160)
+    statusLbl.Text = "--:--"
+    statusLbl.Parent = main
+    local scc = Instance.new("UICorner"); scc.CornerRadius = UDim.new(0, 8); scc.Parent = statusLbl
 
-    local function autoBtn(x, txt, color)
+    countLbl = Instance.new("TextLabel")
+    countLbl.Size = UDim2.new(1, -20, 0, 14)
+    countLbl.Position = UDim2.fromOffset(10, 88)
+    countLbl.BackgroundTransparency = 1
+    countLbl.Font = Enum.Font.Gotham
+    countLbl.TextSize = 11
+    countLbl.TextXAlignment = Enum.TextXAlignment.Left
+    countLbl.TextColor3 = Color3.fromRGB(140, 135, 150)
+    countLbl.Text = "elixir I: x?"
+    countLbl.Parent = main
+
+    local function btn(x, w, txt, col)
         local b = Instance.new("TextButton")
-        b.Size = UDim2.new(0.5, -15, 0, 34)
-        b.Position = UDim2.fromOffset(x, 262)
-        b.BackgroundColor3 = color
+        b.Size = UDim2.new(w, -12, 0, 34)
+        b.Position = UDim2.fromOffset(x, 106)
+        b.BackgroundColor3 = col
         b.BorderSizePixel = 0
         b.Font = Enum.Font.GothamBold
-        b.TextSize = 12
-        b.TextColor3 = Color3.fromRGB(240, 244, 248)
+        b.TextSize = 11
+        b.TextColor3 = Color3.fromRGB(240, 236, 245)
         b.Text = txt
         b.Parent = main
         local c = Instance.new("UICorner"); c.CornerRadius = UDim.new(0, 8); c.Parent = b
         return b
     end
 
-    local eggBtn = autoBtn(10, "AUTO OVO: OFF", Color3.fromRGB(46, 52, 60))
-    local expBtn = autoBtn(180, "AUTO SPOOKY I: OFF", Color3.fromRGB(46, 52, 60))
+    autoBtn = btn(10, 0.36, "AUTO: OFF", Color3.fromRGB(46, 42, 54))
+    local manual = btn(104, 0.30, "USAR 1", Color3.fromRGB(72, 48, 110))
+    local scanBtn = btn(196, 0.30, "VARRER", Color3.fromRGB(44, 60, 88))
 
-    local eggInfo = Instance.new("TextLabel")
-    eggInfo.Size = UDim2.new(0.5, -15, 0, 16)
-    eggInfo.Position = UDim2.fromOffset(10, 300)
-    eggInfo.BackgroundTransparency = 1
-    eggInfo.Font = Enum.Font.Gotham
-    eggInfo.TextSize = 11
-    eggInfo.TextColor3 = Color3.fromRGB(140, 148, 158)
-    eggInfo.Text = "10x a cada 20 min"
-    eggInfo.Parent = main
-
-    local expInfo = Instance.new("TextLabel")
-    expInfo.Size = UDim2.new(0.5, -15, 0, 16)
-    expInfo.Position = UDim2.fromOffset(180, 300)
-    expInfo.BackgroundTransparency = 1
-    expInfo.Font = Enum.Font.Gotham
-    expInfo.TextSize = 11
-    expInfo.TextColor3 = Color3.fromRGB(140, 148, 158)
-    expInfo.Text = "dispara quando o buff acabar"
-    expInfo.Parent = main
-
-    eggBtn.MouseButton1Click:Connect(function()
-        EGG.on = not EGG.on
-        eggBtn.Text = "AUTO OVO: " .. (EGG.on and "ON" or "OFF")
-        eggBtn.BackgroundColor3 = EGG.on and Color3.fromRGB(40, 120, 70) or Color3.fromRGB(46, 52, 60)
-        if EGG.on then EGG.nextAt = 0 else eggInfo.Text = "10x a cada 20 min" end
-        log("auto ovo " .. (EGG.on and "ON" or "OFF"))
+    autoBtn.MouseButton1Click:Connect(function()
+        S.on = not S.on
+        autoBtn.Text = "AUTO: " .. (S.on and "ON" or "OFF")
+        autoBtn.BackgroundColor3 = S.on and Color3.fromRGB(58, 130, 86) or Color3.fromRGB(46, 42, 54)
+        S.lastFire, S.semBuff = 0, 0
+        log("auto " .. (S.on and "ON" or "OFF"))
+        if S.on and not Tracker then task.spawn(locate) end
     end)
 
-    expBtn.MouseButton1Click:Connect(function()
-        EXP.on = not EXP.on
-        expBtn.Text = "AUTO SPOOKY I: " .. (EXP.on and "ON" or "OFF")
-        expBtn.BackgroundColor3 = EXP.on and Color3.fromRGB(40, 120, 70) or Color3.fromRGB(46, 52, 60)
-        EXP.onAt = os.clock()
-        EXP.everActive, EXP.wasActive, EXP.fixed = false, false, false
-        if not EXP.on then expInfo.Text = "dispara quando o buff acabar" end
-        log("auto spooky " .. (EXP.on and "ON" or "OFF"))
+    manual.MouseButton1Click:Connect(function()
+        S.lastFire = os.clock()
+        log("manual 1")
+        task.spawn(locate)
     end)
 
-    local diag = Instance.new("TextButton")
-    diag.Size = UDim2.new(0.5, -15, 0, 28)
-    diag.Position = UDim2.fromOffset(10, 320)
-    diag.BackgroundColor3 = Color3.fromRGB(44, 60, 88)
-    diag.BorderSizePixel = 0
-    diag.Font = Enum.Font.GothamBold
-    diag.TextSize = 12
-    diag.TextColor3 = Color3.fromRGB(230, 236, 244)
-    diag.Text = "DIAG"
-    diag.Parent = main
-    local dc = Instance.new("UICorner"); dc.CornerRadius = UDim.new(0, 8); dc.Parent = diag
-
-    local reb = Instance.new("TextButton")
-    reb.Size = UDim2.new(0.5, -15, 0, 28)
-    reb.Position = UDim2.fromOffset(180, 320)
-    reb.BackgroundColor3 = Color3.fromRGB(46, 52, 60)
-    reb.BorderSizePixel = 0
-    reb.Font = Enum.Font.GothamBold
-    reb.TextSize = 12
-    reb.TextColor3 = Color3.fromRGB(230, 236, 244)
-    reb.Text = "LISTAR"
-    reb.Parent = main
-    local rc = Instance.new("UICorner"); rc.CornerRadius = UDim.new(0, 8); rc.Parent = reb
-
-    diag.MouseButton1Click:Connect(function()
-        local a, s = expBuff()
-        log("diag exp=" .. tostring(a) .. " t=" .. tostring(s))
-        log("labels: " .. (#expLabels > 0 and table.concat(expLabels, " | ") or "nenhum"))
-        local e = expItem()
-        log("item exp: " .. tostring(e and e.Name))
-        local g = eggItem()
-        log("item ovo: " .. tostring(g and g.Name))
+    scanBtn.MouseButton1Click:Connect(function()
+        log("tracker: " .. tostring(Tracker))
+        for _, t in ipairs(timers()) do
+            log("t " .. t.val .. " " .. (nearSpooky(t.path) and "SPOOKY " or "") .. t.path)
+        end
+        local dec = decreasing()
+        log("caindo: " .. #dec)
     end)
 
-    reb.MouseButton1Click:Connect(function()
-        log("itens: " .. #items())
-        for _, t in ipairs(items()) do log("· " .. t.Name .. " x" .. tostring(getCount(t))) end
+    -- recolher sem parar
+    close.MouseButton1Click:Connect(function()
+        main.Visible = false
+        pill.Visible = true
+        log("recolhido")
+    end)
+
+    local downAt = 0
+    pill.MouseButton1Down:Connect(function() downAt = os.clock() end)
+    pill.MouseButton1Click:Connect(function()
+        if arrastou then arrastou = false; return end
+        if os.clock() - downAt >= 0.8 then
+            _G.__VNEETOLA.Destroy()
+            return
+        end
+        main.Visible = true
+        pill.Visible = false
+        log("reaberto")
     end)
 
     logLabel = Instance.new("TextLabel")
-    logLabel.Size = UDim2.new(1, -20, 0, 60)
-    logLabel.Position = UDim2.fromOffset(10, 354)
-    logLabel.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
+    logLabel.Size = UDim2.new(1, -20, 0, 96)
+    logLabel.Position = UDim2.fromOffset(10, 146)
+    logLabel.BackgroundColor3 = Color3.fromRGB(16, 15, 19)
     logLabel.BorderSizePixel = 0
     logLabel.Font = Enum.Font.Code
     logLabel.TextSize = 10
     logLabel.TextXAlignment = Enum.TextXAlignment.Left
     logLabel.TextYAlignment = Enum.TextYAlignment.Top
     logLabel.TextWrapped = true
-    logLabel.TextColor3 = Color3.fromRGB(150, 190, 160)
+    logLabel.TextColor3 = Color3.fromRGB(160, 140, 200)
     logLabel.Text = ""
     logLabel.Parent = main
     local lc = Instance.new("UICorner"); lc.CornerRadius = UDim.new(0, 8); lc.Parent = logLabel
 
-    local tg = Instance.new("ImageButton")
-    tg.Size = UDim2.fromOffset(56, 56)
-    tg.Position = UDim2.new(1, -72, 1, -72)
-    tg.BackgroundColor3 = Color3.fromRGB(40, 120, 70)
-    tg.Image = "rbxthumb://type=Asset&id=" .. CONFIG.ICON .. "&w=150&h=150"
-    tg.BorderSizePixel = 0
-    tg.Visible = false
-    tg.Parent = gui
-    local tc = Instance.new("UICorner"); tc.CornerRadius = UDim.new(1, 0); tc.Parent = tg
+    log(Event and "v5 pronta." or "remote ausente")
+    log("item: " .. tostring(item() and item().Name))
 
-    local function setVisible(v) main.Visible = v; tg.Visible = not v end
-    hide.MouseButton1Click:Connect(function() setVisible(false) end)
-    tg.MouseButton1Click:Connect(function() setVisible(true) end)
-
-    refresh = function()
-        for _, c in ipairs(scroll:GetChildren()) do
-            if c:IsA("Frame") then pcall(function() c:Destroy() end) end
-        end
-        local list = items()
-        for i, t in ipairs(list) do
-            pcall(function()
-                local row = Instance.new("Frame")
-                row.Size = UDim2.new(1, -8, 0, 40)
-                row.Position = UDim2.fromOffset(4, (i - 1) * 44 + 4)
-                row.BackgroundColor3 = Color3.fromRGB(28, 31, 36)
-                row.BorderSizePixel = 0
-                row.Parent = scroll
-                local rcc = Instance.new("UICorner"); rcc.CornerRadius = UDim.new(0, 6); rcc.Parent = row
-
-                local ic = Instance.new("ImageLabel")
-                ic.Size = UDim2.fromOffset(32, 32)
-                ic.Position = UDim2.fromOffset(4, 4)
-                ic.BackgroundColor3 = Color3.fromRGB(18, 20, 24)
-                ic.Image = getIcon(t)
-                ic.Parent = row
-                local icc = Instance.new("UICorner"); icc.CornerRadius = UDim.new(0, 5); icc.Parent = ic
-
-                local nm = Instance.new("TextLabel")
-                nm.Size = UDim2.new(1, -170, 0, 18)
-                nm.Position = UDim2.fromOffset(42, 3)
-                nm.BackgroundTransparency = 1
-                nm.Font = Enum.Font.Gotham
-                nm.TextSize = 11
-                nm.TextXAlignment = Enum.TextXAlignment.Left
-                nm.TextTruncate = Enum.TextTruncate.AtEnd
-                nm.TextColor3 = Color3.fromRGB(228, 234, 240)
-                nm.Text = t.Name
-                nm.Parent = row
-
-                local ct = Instance.new("TextLabel")
-                ct.Size = UDim2.new(1, -170, 0, 14)
-                ct.Position = UDim2.fromOffset(42, 22)
-                ct.BackgroundTransparency = 1
-                ct.Font = Enum.Font.Code
-                ct.TextSize = 10
-                ct.TextXAlignment = Enum.TextXAlignment.Left
-                ct.TextColor3 = Color3.fromRGB(130, 190, 150)
-                ct.Text = "x" .. tostring(getCount(t) or "?")
-                ct.Parent = row
-
-                local bx = 0
-                for _, q in ipairs({ 1, 5, 10 }) do
-                    local b = Instance.new("TextButton")
-                    b.Size = UDim2.fromOffset(32, 26)
-                    b.Position = UDim2.new(1, -112 + bx * 36, 0, 7)
-                    b.BackgroundColor3 = Color3.fromRGB(40, 110, 66)
-                    b.BorderSizePixel = 0
-                    b.Font = Enum.Font.GothamBold
-                    b.TextSize = 11
-                    b.TextColor3 = Color3.fromRGB(240, 245, 240)
-                    b.Text = "x" .. q
-                    b.Parent = row
-                    local bc = Instance.new("UICorner"); bc.CornerRadius = UDim.new(0, 6); bc.Parent = b
-                    b.MouseButton1Click:Connect(function()
-                        local n = fire(t, q)
-                        log(t.Name .. " x" .. n)
-                    end)
-                    bx = bx + 1
-                end
-            end)
-        end
-        scroll.CanvasSize = UDim2.fromOffset(0, math.max(#list * 44 + 8, 200))
-    end
-
-    refresh()
-    log(Event and "v19 pronta." or "consumeBoostEvent AUSENTE")
-    local ex = expItem()
-    log("spooky: " .. tostring(ex and ex.Name))
-
-    _G.__VEGG = { Destroy = function()
+    _G.__VNEETOLA = { Destroy = function()
         Running = false
         pcall(function() gui:Destroy() end)
-        _G.__VEGG = nil
+        _G.__VNEETOLA = nil
     end }
 end
 
@@ -590,7 +526,7 @@ if not ok then
     sg.Name = "VeniceErro"
     sg.Parent = (okh and h) or game:GetService("CoreGui")
     local f = Instance.new("TextLabel")
-    f.Size = UDim2.new(1, -40, 0, 180)
+    f.Size = UDim2.new(1, -40, 0, 160)
     f.Position = UDim2.new(0, 20, 0, 80)
     f.BackgroundColor3 = Color3.fromRGB(30, 20, 20)
     f.BorderSizePixel = 0
