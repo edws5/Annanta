@@ -155,7 +155,7 @@ end
 local function fmtDec(n)
     if n >= 1e6 then return fmt(n) end
     if n >= 100 then return fmtInt(n) end
-    if n >= 10 then return (("%.0f"):format(n)) end
+    if n >= 10 then return ("%.0f"):format(n) end
     return (("%.1f"):format(n):gsub("%.", ","))
 end
 
@@ -281,8 +281,8 @@ local function rateOver()
     local now = os.clock()
     while #samples > 1 and now - samples[1][1] > 5 do table.remove(samples, 1) end
     if #samples < 2 then return 0 end
-    local f, l = samples[1], #samples
-    local a = samples[f], b = samples[l]
+    local a = samples[1]
+    local b = samples[#samples]
     local dt = b[1] - a[1]
     if dt < 0.4 then return 0 end
     return math.max(0, (b[2] - a[2]) / dt)
@@ -295,7 +295,6 @@ local function avgCycle()
     return sum / #cycleSamples
 end
 
--- ciclos que cabem em 't' segundos com requisito crescendo por 'g'
 local function projectRebirths(t, rate, g)
     if not rebirthReq or rate <= 0 or t <= 0 then return nil end
     if g < 1 then g = 1 end
@@ -964,6 +963,16 @@ local function boot()
     local rbWeek = rebRate("Em 7 dias", 354)
     local rbMonth = rebRate("Em 30 dias", 382)
 
+    local rebRows = {}
+    for i = 1, 2 do
+        local y = 410 + (i - 1) * 26
+        rebRows[i] = {
+            rq = row(pReb, y, 24, "  —", ROWC, 12),
+            tm = row(pReb, y, 24, "—", ROWC, 12, 0.5, 0.5),
+        }
+        rebRows[i].tm.TextXAlignment = Enum.TextXAlignment.Right
+    end
+
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
     local nowLbl = row(pCalc, 0, 30, "  Força: n/d", ROWC, 15)
@@ -1196,11 +1205,11 @@ local function boot()
                 local nWeek = projectRebirths(604800, rate, g)
                 local nMonth = projectRebirths(2592000, rate, g)
 
-                rbMin.Text = nMin and fmtDec(nMin) .. "  " or "—  "
-                rbHour.Text = nHour and fmtDec(nHour) .. "  " or "—  "
-                rbDay.Text = nDay and fmtDec(nDay) .. "  " or "—  "
-                rbWeek.Text = nWeek and fmtDec(nWeek) .. "  " or "—  "
-                rbMonth.Text = nMonth and fmtDec(nMonth) .. "  " or "—  "
+                rbMin.Text = nMin and (fmtDec(nMin) .. "  ") or "—  "
+                rbHour.Text = nHour and (fmtDec(nHour) .. "  ") or "—  "
+                rbDay.Text = nDay and (fmtDec(nDay) .. "  ") or "—  "
+                rbWeek.Text = nWeek and (fmtDec(nWeek) .. "  ") or "—  "
+                rbMonth.Text = nMonth and (fmtDec(nMonth) .. "  ") or "—  "
 
                 if not s then
                     nowLbl.Text = "  Força: n/d"
@@ -1234,10 +1243,11 @@ local function boot()
                         farmUI.need.Text = "  Faltam: " .. fmt(need)
                         farmUI.eta.Text = "  Tempo: " .. (rate > 0 and fmtTime(need / rate) or "—")
                     end
-                    local need2 = rate > 0 and (rebirthReq * g) / rate
-                    if need2 then
+                    if rate > 0 and rebRows[1] then
                         rebRows[1].rq.Text = "  próximo req: " .. fmt(rebirthReq * g)
-                        rebRows[1].tm.Text = fmtTime(need2) .. "  "
+                        rebRows[1].tm.Text = fmtTime((rebirthReq * g) / rate) .. "  "
+                        rebRows[2].rq.Text = "  depois: " .. fmt(rebirthReq * g * g)
+                        rebRows[2].tm.Text = fmtTime((rebirthReq * g * g) / rate) .. "  "
                     end
                 end
             end)
