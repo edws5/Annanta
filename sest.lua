@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v18) ===--
+--=== Muscle Legends :: Painel Venice (v19) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -6,6 +6,7 @@ local Players = game:GetService("Players")
 local RS = game:GetService("ReplicatedStorage")
 local UIS = game:GetService("UserInputService")
 local Stats = game:GetService("Stats")
+local VU = game:GetService("VirtualUser")
 local LP = Players.LocalPlayer
 
 local ICON = 112737554168952
@@ -27,6 +28,7 @@ local countLbls, listFrames, navBtns, pages = {}, {}, {}, {}
 local V = { on = false, sold = {}, count = 0 }
 local A = { on = false, same = 0, done = 0 }
 local AR = { on = false, count = 0 }
+local AFK = { on = true, hits = 0 }
 
 local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "total" }
 
@@ -402,6 +404,26 @@ local function manualRebirth()
         farmUI.need.TextColor3 = Color3.fromRGB(220, 170, 110)
     end
 end
+
+--================ ANTI AFK ================
+LP.Idled:Connect(function()
+    if not AFK.on then return end
+    AFK.hits = AFK.hits + 1
+    pcall(function()
+        VU:CaptureController()
+        VU:ClickButton2(Vector2.new())
+    end)
+    log("anti-afk " .. AFK.hits)
+    task.delay(0.5, function()
+        if not AFK.on or not running then return end
+        if not seat or not seat.Parent then return end
+        local char = LP.Character
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if hum and not hum.Sit then
+            pcall(function() hum.Sit = true end)
+        end
+    end)
+end)
 
 --================ AUTO REBIRTH ================
 task.spawn(function()
@@ -804,10 +826,18 @@ local function boot()
     sellLbl = row(pInicio, 94, 32, "Vendidos na sessão: 0")
     prestLbl = row(pInicio, 132, 32, "Prestígios na sessão: 0")
 
-    section(pInicio, 174, "Log:")
+    local afkBtn = row(pInicio, 174, 32, "  ANTI AFK: ON", GREEN, 13)
+    afkBtn.MouseButton1Click:Connect(function()
+        AFK.on = not AFK.on
+        afkBtn.Text = "  ANTI AFK: " .. (AFK.on and "ON" or "OFF")
+        afkBtn.BackgroundColor3 = AFK.on and GREEN or RED
+        log("anti-afk " .. (AFK.on and "ON" or "OFF"))
+    end)
+
+    section(pInicio, 216, "Log:")
     logLabel = Instance.new("TextLabel")
-    logLabel.Size = UDim2.new(1, 0, 0, 200)
-    logLabel.Position = UDim2.fromOffset(0, 198)
+    logLabel.Size = UDim2.new(1, 0, 0, 168)
+    logLabel.Position = UDim2.fromOffset(0, 240)
     logLabel.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
     logLabel.BorderSizePixel = 0
     logLabel.Font = Enum.Font.Code
