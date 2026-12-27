@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v18) ===--
+--=== Muscle Legends :: Painel Venice (v16) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -153,9 +153,8 @@ local function fmt(n)
 end
 
 local function fmtDec(n)
-    if n >= 1e6 then return fmt(n) end
+    if n >= 1000 then return fmt(n) end
     if n >= 100 then return fmtInt(n) end
-    if n >= 10 then return ("%.0f"):format(n) end
     return (("%.1f"):format(n):gsub("%.", ","))
 end
 
@@ -281,11 +280,10 @@ local function rateOver()
     local now = os.clock()
     while #samples > 1 and now - samples[1][1] > 5 do table.remove(samples, 1) end
     if #samples < 2 then return 0 end
-    local a = samples[1]
-    local b = samples[#samples]
-    local dt = b[1] - a[1]
+    local f, l = samples[1], samples[#samples]
+    local dt = l[1] - f[1]
     if dt < 0.4 then return 0 end
-    return math.max(0, (b[2] - a[2]) / dt)
+    return math.max(0, (l[2] - f[2]) / dt)
 end
 
 local function avgCycle()
@@ -293,19 +291,6 @@ local function avgCycle()
     local sum = 0
     for _, v in ipairs(cycleSamples) do sum = sum + v end
     return sum / #cycleSamples
-end
-
-local function projectRebirths(t, rate, g)
-    if not rebirthReq or rate <= 0 or t <= 0 then return nil end
-    if g < 1 then g = 1 end
-    local base = rebirthReq / rate
-    if base <= 0 then return nil end
-    if g == 1 then return t / base end
-    local x = 1 + (t * (g - 1)) / base
-    if x <= 1 then return 0 end
-    local n = math.log(x) / math.log(g)
-    if n ~= n or n < 0 then return 0 end
-    return n
 end
 
 local function farmLoop()
@@ -886,7 +871,7 @@ local function boot()
         farmUI.mach.Text = "  Máquina: " .. (seat and seat.Parent.Name or "nenhuma por perto")
     end)
 
-    local pingBtn = row(pFarm, 240, 30, "  Ping: ON", Color3.fromRGB(38, 90, 62), 12, 0.5, 0.5)
+    local pingBtn = row(pFarm, 240, 30, "  Ping: ON", Color3.fromRGB(38, 90, 62), 12, 268, 0.5)
     pingBtn.MouseButton1Click:Connect(function()
         CONFIG.PingAdjust = not CONFIG.PingAdjust
         gov.level = 1
@@ -947,7 +932,7 @@ local function boot()
         log("auto rebirth " .. (AR.on and "ON" or "OFF"))
     end)
 
-    section(pReb, 218, "Rebirths possíveis por período:")
+    section(pReb, 218, "Rebirths por período (pelo ciclo médio):")
     local cycleLbl = row(pReb, 242, 24, "  Ciclo médio: —", ROWC, 12)
 
     local function rebRate(text, y)
@@ -962,16 +947,6 @@ local function boot()
     local rbDay = rebRate("Em 1 dia", 326)
     local rbWeek = rebRate("Em 7 dias", 354)
     local rbMonth = rebRate("Em 30 dias", 382)
-
-    local rebRows = {}
-    for i = 1, 2 do
-        local y = 410 + (i - 1) * 26
-        rebRows[i] = {
-            rq = row(pReb, y, 24, "  —", ROWC, 12),
-            tm = row(pReb, y, 24, "—", ROWC, 12, 0.5, 0.5),
-        }
-        rebRows[i].tm.TextXAlignment = Enum.TextXAlignment.Right
-    end
 
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
@@ -1176,7 +1151,7 @@ local function boot()
     --=========== SAMPLER ===========
     task.spawn(function()
         while Running do
-            task.wait(0.25)
+            task.wait(0.2)
             pcall(function()
                 local s = getStrength()
                 local r = getRebirths()
@@ -1193,23 +1168,18 @@ local function boot()
                 end
 
                 local cyc = avgCycle()
-                cycleLbl.Text = "  Ciclo médio: " .. (cyc and fmtTime(cyc) or "—")
-
-                local rate = rateOver()
-                local g = tonumber(growthBox.Text) or 1.5
-                if g < 1 then g = 1 end
-
-                local nMin = projectRebirths(60, rate, g)
-                local nHour = projectRebirths(3600, rate, g)
-                local nDay = projectRebirths(86400, rate, g)
-                local nWeek = projectRebirths(604800, rate, g)
-                local nMonth = projectRebirths(2592000, rate, g)
-
-                rbMin.Text = nMin and (fmtDec(nMin) .. "  ") or "—  "
-                rbHour.Text = nHour and (fmtDec(nHour) .. "  ") or "—  "
-                rbDay.Text = nDay and (fmtDec(nDay) .. "  ") or "—  "
-                rbWeek.Text = nWeek and (fmtDec(nWeek) .. "  ") or "—  "
-                rbMonth.Text = nMonth and (fmtDec(nMonth) .. "  ") or "—  "
+                if cyc then
+                    cycleLbl.Text = "  Ciclo médio: " .. fmtTime(cyc)
+                    rbMin.Text = fmtDec(60 / cyc) .. "  "
+                    rbHour.Text = fmtDec(3600 / cyc) .. "  "
+                    rbDay.Text = fmtDec(86400 / cyc) .. "  "
+                    rbWeek.Text = fmtDec(604800 / cyc) .. "  "
+                    rbMonth.Text = fmtDec(2592000 / cyc) .. "  "
+                else
+                    cycleLbl.Text = "  Ciclo médio: —"
+                    rbMin.Text, rbHour.Text, rbDay.Text, rbWeek.Text, rbMonth.Text =
+                        "—  ", "—  ", "—  ", "—  ", "—  "
+                end
 
                 if not s then
                     nowLbl.Text = "  Força: n/d"
@@ -1220,6 +1190,7 @@ local function boot()
 
                 nowLbl.Text = "  Força: " .. fmt(s)
                 table.insert(samples, { os.clock(), s })
+                local rate = rateOver()
 
                 if rate > 0 then
                     rateLbl.Text = "  Ganho: " .. fmt(rate) .. "/s"
@@ -1243,11 +1214,16 @@ local function boot()
                         farmUI.need.Text = "  Faltam: " .. fmt(need)
                         farmUI.eta.Text = "  Tempo: " .. (rate > 0 and fmtTime(need / rate) or "—")
                     end
-                    if rate > 0 and rebRows[1] then
-                        rebRows[1].rq.Text = "  próximo req: " .. fmt(rebirthReq * g)
-                        rebRows[1].tm.Text = fmtTime((rebirthReq * g) / rate) .. "  "
-                        rebRows[2].rq.Text = "  depois: " .. fmt(rebirthReq * g * g)
-                        rebRows[2].tm.Text = fmtTime((rebirthReq * g * g) / rate) .. "  "
+                    local g = tonumber(growthBox.Text)
+                    for i = 1, 3 do
+                        if g and g >= 1 and rate > 0 then
+                            local reqI = rebirthReq * (g ^ (i - 1))
+                            rebRows[i].rq.Text = "  +" .. i .. "  " .. fmt(reqI)
+                            rebRows[i].tm.Text = fmtTime(reqI / rate) .. "  "
+                        else
+                            rebRows[i].rq.Text = "  +" .. i .. "  —"
+                            rebRows[i].tm.Text = "—  "
+                        end
                     end
                 end
             end)
