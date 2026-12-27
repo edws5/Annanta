@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v505) ===--
+--=== Muscle Legends :: Painel Venice (v18) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
