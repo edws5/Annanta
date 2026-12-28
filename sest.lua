@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v22) ===--
+--=== Muscle Legends :: Painel Venice (v5) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -29,6 +29,7 @@ local V = { on = false, sold = {}, count = 0 }
 local AR = { on = false, count = 0, busy = false }
 local AFK = { on = true, hits = 0 }
 local LO = { on = false, strSlot = 1, rebSlot = 2, cur = 0, lastEq = 0 }
+local GPASS = { on = true }
 
 local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "total" }
 
@@ -330,14 +331,10 @@ local function equipAndWait(n, timeout)
         return false
     end
     local t0 = os.clock()
-    while os.clock() - t0 < (timeout or 1.5) and Running do
+    while os.clock() - t0 < (timeout or 1.2) and Running do
         task.wait(0.08)
-        if equippedSig() ~= before then
-            log("loadout " .. n .. " aplicado")
-            return true
-        end
+        if equippedSig() ~= before then return true end
     end
-    log("loadout " .. n .. " sem resposta")
     return false
 end
 
@@ -420,28 +417,16 @@ local function fireRebirth()
 end
 
 local function manualRebirth()
-    local s, req = getStrength(), (rebirthReq or (lastReqSeen > 0 and lastReqSeen or nil))
-    if s and req and req > s then
-        if farmUI.need then
-            farmUI.need.Text = "  Ainda faltam " .. fmt(req - s)
-            farmUI.need.TextColor3 = Color3.fromRGB(230, 190, 110)
-        end
-        return
-    end
     task.spawn(function()
         if LO.on then
             equipAndWait(LO.strSlot, 0.8)
             task.wait(1.0)
             equipAndWait(LO.rebSlot, 1.2)
         end
-        if s then lastReqSeen = s end
         fireRebirth()
         lastFireT = os.clock()
         samples = {}
-        if farmUI.need then
-            farmUI.need.Text = "  Rebirth disparado"
-            farmUI.need.TextColor3 = Color3.fromRGB(220, 170, 110)
-        end
+        log("rebirth manual")
     end)
 end
 
@@ -465,55 +450,86 @@ LP.Idled:Connect(function()
     end)
 end)
 
---================ AUTO REBIRTH ================
+--================ CICLO AUTO REBIRTH ================
 task.spawn(function()
     while Running do
         task.wait(0.12)
-        if AR.on then
+        if AR.on and not AR.busy then
             local rb = getRebirths()
             if rb and lastRbCount == nil then lastRbCount = rb end
-
-            if rb and lastRbCount and rb > lastRbCount then
-                local now = os.clock()
-                if lastReb > 0 then
-                    table.insert(cycleSamples, now - lastReb)
-                    while #cycleSamples > 12 do table.remove(cycleSamples, 1) end
-                end
-                lastReb = now
-                lastRbCount = rb
-                AR.count = AR.count + 1
-                if arLbl then arLbl.Text = "Rebirths automáticos: " .. AR.count end
-                if farmUI.need then
-                    farmUI.need.Text = "  Auto rebirth " .. AR.count
-                    farmUI.need.TextColor3 = Color3.fromRGB(150, 220, 170)
-                end
-                log("auto rebirth " .. AR.count)
-                if LO.on then task.spawn(function() equipAndWait(LO.strSlot, 1.0) end) end
-            end
 
             local req = rebirthReq or (lastReqSeen > 0 and lastReqSeen or nil)
             local s = getStrength()
 
-            if s and req and s < req and LO.on and LO.cur ~= LO.strSlot and not AR.busy then
-                equipAndWait(LO.strSlot, 0.9)
-            end
-
-            if s and req and s >= req and not AR.busy and (os.clock() - lastFireT) > 0.6 then
+            local gatilho = req and (req * 0.85) or nil
+            if s and gatilho and s >= gatilho then
                 AR.busy = true
-                lastReqSeen = s
                 task.spawn(function()
+                    local before = rb or 0
+                    lastReqSeen = math.max(lastReqSeen, s)
+
                     if LO.on then
-                        equipAndWait(LO.strSlot, 0.7)
+                        equipAndWait(LO.strSlot, 0.6)
                         task.wait(1.0)
                         equipAndWait(LO.rebSlot, 1.2)
                     end
-                    fireRebirth()
+
+                    if not GPASS.on then
+                        fireRebirth()
+                    end
+
+                    local t0 = os.clock()
+                    local limite = GPASS.on and 20 or 4
+                    local done = false
+                    while os.clock() - t0 < limite and Running do
+                        task.wait(0.1)
+                        local now = getRebirths()
+                        if now and now > before then
+                            done = true
+                            local tnow = os.clock()
+                            if lastReb > 0 then
+                                table.insert(cycleSamples, tnow - lastReb)
+                                while #cycleSamples > 12 do table.remove(cycleSamples, 1) end
+                            end
+                            lastReb = tnow
+                            lastRbCount = now
+                            AR.count = AR.count + 1
+                            if arLbl then arLbl.Text = "Rebirths automáticos: " .. AR.count end
+                            if farmUI.need then
+                                farmUI.need.Text = "  rebirth " .. AR.count
+                                farmUI.need.TextColor3 = Color3.fromRGB(150, 220, 170)
+                            end
+                            log("rebirth " .. AR.count)
+                            break
+                        end
+                    end
+
+                    if not done then log("rebirth nao confirmou") end
                     lastFireT = os.clock()
                     samples = {}
+                    if LO.on then equipAndWait(LO.strSlot, 0.9) end
+                    task.wait(0.4)
                     AR.busy = false
                 end)
             end
         end
+    end
+end)
+
+--================ CAPTURA DO REQUISITO ================
+task.spawn(function()
+    local last = getRebirths()
+    local prevS = getStrength()
+    while Running do
+        task.wait(0.1)
+        local now = getRebirths()
+        if now and last and now > last then
+            if prevS and prevS > 0 then
+                lastReqSeen = math.max(lastReqSeen, prevS)
+            end
+        end
+        last = now or last
+        prevS = getStrength()
     end
 end)
 
@@ -934,7 +950,7 @@ local function boot()
     reqBox.Font = Enum.Font.Gotham
     reqBox.TextSize = 12
     reqBox.TextColor3 = TXT
-    reqBox.PlaceholderText = "requisito"
+    reqBox.PlaceholderText = "requisito (opcional)"
     reqBox.PlaceholderColor3 = Color3.fromRGB(105, 105, 115)
     reqBox.ClearTextOnFocus = false
     reqBox.Text = ""
@@ -960,21 +976,29 @@ local function boot()
 
     farmUI.need = row(pReb, 68, 26, "  Faltam: —", ROWC, 13)
     farmUI.eta = row(pReb, 98, 26, "  Tempo: —", ROWC, 13)
-    local rebBtn = row(pReb, 128, 30, "  REBIRTHAR", Color3.fromRGB(120, 90, 40), 13)
+    local rebBtn = row(pReb, 128, 30, "  REBIRTHAR (manual)", Color3.fromRGB(120, 90, 40), 13)
     rebBtn.MouseButton1Click:Connect(manualRebirth)
 
-    local arBtn = row(pReb, 164, 30, "  AUTO REBIRTH: OFF", RED, 13)
+    local arBtn = row(pReb, 164, 30, "  CICLO AUTO: OFF", RED, 13)
     arBtn.MouseButton1Click:Connect(function()
         AR.on = not AR.on
-        arBtn.Text = "  AUTO REBIRTH: " .. (AR.on and "ON" or "OFF")
+        arBtn.Text = "  CICLO AUTO: " .. (AR.on and "ON" or "OFF")
         arBtn.BackgroundColor3 = AR.on and GREEN or RED
         lastReb, lastRbCount, lastFireT = 0, nil, 0
         AR.busy = false
-        log("auto rebirth " .. (AR.on and "ON" or "OFF"))
+        log("ciclo auto " .. (AR.on and "ON" or "OFF"))
     end)
 
-    section(pReb, 200, "Loadout de pets:")
-    local loBtn = row(pReb, 224, 30, "  EQUIPAR POR LOADOUT: OFF", RED, 13)
+    local gBtn = row(pReb, 200, 28, "  GAMEPASS DE REBIRTH: ON", GREEN, 12)
+    gBtn.MouseButton1Click:Connect(function()
+        GPASS.on = not GPASS.on
+        gBtn.Text = "  GAMEPASS DE REBIRTH: " .. (GPASS.on and "ON" or "OFF")
+        gBtn.BackgroundColor3 = GPASS.on and GREEN or RED
+        log("gamepass " .. (GPASS.on and "ON" or "OFF"))
+    end)
+
+    section(pReb, 234, "Loadout de pets:")
+    local loBtn = row(pReb, 258, 28, "  EQUIPAR POR LOADOUT: OFF", RED, 13)
     loBtn.MouseButton1Click:Connect(function()
         LO.on = not LO.on
         loBtn.Text = "  EQUIPAR POR LOADOUT: " .. (LO.on and "ON" or "OFF")
@@ -985,8 +1009,8 @@ local function boot()
     end)
 
     local strBox = Instance.new("TextBox")
-    strBox.Size = UDim2.new(0.5, -4, 0, 26)
-    strBox.Position = UDim2.fromOffset(0, 260)
+    strBox.Size = UDim2.new(0.5, -4, 0, 24)
+    strBox.Position = UDim2.fromOffset(0, 292)
     strBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     strBox.BorderSizePixel = 0
     strBox.Font = Enum.Font.Gotham
@@ -1004,8 +1028,8 @@ local function boot()
     end)
 
     local rebBox = Instance.new("TextBox")
-    rebBox.Size = UDim2.new(0.5, -4, 0, 26)
-    rebBox.Position = UDim2.new(0.5, 4, 0, 260)
+    rebBox.Size = UDim2.new(0.5, -4, 0, 24)
+    rebBox.Position = UDim2.new(0.5, 4, 0, 292)
     rebBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     rebBox.BorderSizePixel = 0
     rebBox.Font = Enum.Font.Gotham
@@ -1021,8 +1045,7 @@ local function boot()
         rebBox.Text = tostring(LO.rebSlot)
     end)
 
-    section(pReb, 294, "Rebirths possíveis por período:")
-    local cycleLbl = row(pReb, 318, 20, "  Ciclo médio: —", ROWC, 12)
+    local rateHdr = section(pReb, 322, "Rebirths possíveis por período:")
 
     local function rebRate(text, y)
         row(pReb, y, 24, "  " .. text, ROWC, 12)
@@ -1031,11 +1054,11 @@ local function boot()
         return v
     end
 
-    local rbMin = rebRate("Em 1 minuto", 344)
-    local rbHour = rebRate("Em 1 hora", 370)
-    local rbDay = rebRate("Em 1 dia", 396)
-    local rbWeek = rebRate("Em 7 dias", 422)
-    local rbMonth = rebRate("Em 30 dias", 448)
+    local rbMin = rebRate("Em 1 minuto", 346)
+    local rbHour = rebRate("Em 1 hora", 372)
+    local rbDay = rebRate("Em 1 dia", 398)
+    local rbWeek = rebRate("Em 7 dias", 424)
+    local rbMonth = rebRate("Em 30 dias", 450)
 
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
@@ -1235,8 +1258,6 @@ local function boot()
                 end
 
                 local cyc = avgCycle()
-                cycleLbl.Text = "  Ciclo médio: " .. (cyc and fmtTime(cyc) or "—")
-
                 local rate = rateOver()
                 if rate > 0 then
                     stableRate, stableAt = rate, os.clock()
@@ -1248,10 +1269,12 @@ local function boot()
                 local g = tonumber(growthBox.Text) or 1.5
                 if g < 1 then g = 1 end
 
+                rateHdr.Text = "Rebirths possíveis por período:" ..
+                    (cyc and ("   ciclo " .. fmtTime(cyc)) or "")
+
                 if not calcReq then
                     rbMin.Text, rbHour.Text, rbDay.Text, rbWeek.Text, rbMonth.Text =
                         "—  ", "—  ", "—  ", "—  ", "—  "
-                    cycleLbl.Text = "  digite o requisito ou faça 1 rebirth"
                 else
                     local nMin = projectRebirths(60, calcRate, g, calcReq)
                     local nHour = projectRebirths(3600, calcRate, g, calcReq)
