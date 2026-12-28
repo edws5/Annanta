@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v19) ===--
+--=== Muscle Legends :: Painel Venice (v20) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -16,19 +16,19 @@ local ROWC = Color3.fromRGB(30, 30, 37)
 local TXT = Color3.fromRGB(226, 226, 234)
 
 local R = RS:FindFirstChild("rEvents")
-local Event = R and R:FindFirstChild("christmasPassRemote")
 local sellPetEvent = R and R:FindFirstChild("sellPetEvent")
 local sellPowerUpEvent = R and R:FindFirstChild("sellPowerUpEvent")
 local rebirthRemote = R and R:FindFirstChild("rebirthRemote")
+local loadoutRemote = R and R:FindFirstChild("loadoutRemote")
 
 local Running = true
-local Logs, logLabel, statusLbl, prestLbl, sellLbl
+local Logs, logLabel, statusLbl, arLbl, sellLbl
 local sel = { pet = {}, aura = {} }
 local countLbls, listFrames, navBtns, pages = {}, {}, {}, {}
 local V = { on = false, sold = {}, count = 0 }
-local A = { on = false, same = 0, done = 0 }
 local AR = { on = false, count = 0 }
 local AFK = { on = true, hits = 0 }
+local LO = { on = false, strSlot = 1, rebSlot = 2, cur = 0, lastEq = 0 }
 
 local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "total" }
 
@@ -37,13 +37,6 @@ local function log(m)
     while #Logs > 8 do table.remove(Logs, 1) end
     if logLabel then logLabel.Text = table.concat(Logs, "\n") end
     print("[VN] " .. tostring(m))
-end
-
-local function invoke(cmd)
-    if not Event then log("remote ausente"); return false end
-    local ok = pcall(function() Event:InvokeServer(cmd, nil, nil) end)
-    if not ok then log("falha em " .. cmd) end
-    return ok
 end
 
 --================ DADOS ================
@@ -310,6 +303,18 @@ local function projectRebirths(t, rate, g)
     return n
 end
 
+--================ LOADOUT ================
+local function equipSlot(n, force)
+    if not LO.on or not loadoutRemote then return end
+    n = math.clamp(math.floor(n), 1, 9)
+    if n == LO.cur and not force then return end
+    if not force and (os.clock() - LO.lastEq) < 0.7 then return end
+    LO.lastEq = os.clock()
+    LO.cur = n
+    pcall(function() loadoutRemote:InvokeServer("Equip", { Slot = n }) end)
+    log("loadout " .. n)
+end
+
 local function farmLoop()
     while running and Running do
         if not seat or not seat.Parent then
@@ -365,6 +370,7 @@ local function toggleFarm()
             farmUI.btn.Text = "DESLIGAR  (F)"
             farmUI.btn.BackgroundColor3 = GREEN
         end
+        if LO.on then equipSlot(LO.strSlot, true) end
         task.spawn(farmLoop)
     else
         if farmUI.btn then
@@ -395,6 +401,10 @@ local function manualRebirth()
             farmUI.need.TextColor3 = Color3.fromRGB(230, 190, 110)
         end
         return
+    end
+    if LO.on then
+        equipSlot(LO.rebSlot, true)
+        task.wait(0.35)
     end
     fireRebirth()
     lastFireT = os.clock()
@@ -442,10 +452,12 @@ task.spawn(function()
                 lastReb = now
                 lastRbCount = rb
                 AR.count = AR.count + 1
+                if arLbl then arLbl.Text = "Rebirths automáticos: " .. AR.count end
                 if farmUI.need then
                     farmUI.need.Text = "  Auto rebirth " .. AR.count
                     farmUI.need.TextColor3 = Color3.fromRGB(150, 220, 170)
                 end
+                if LO.on then equipSlot(LO.strSlot, true) end
                 log("auto rebirth " .. AR.count)
             end
 
@@ -453,69 +465,19 @@ task.spawn(function()
             local gap = 0.35
             local cyc = avgCycle()
             if cyc and cyc * 0.4 > gap then gap = cyc * 0.4 end
+
+            if s and s < rebirthReq and LO.on then
+                equipSlot(LO.strSlot)
+            end
+
             if s and s >= rebirthReq and (os.clock() - lastFireT) > gap then
+                if LO.on then
+                    equipSlot(LO.rebSlot, true)
+                    task.wait(0.3)
+                end
                 fireRebirth()
                 lastFireT = os.clock()
                 samples = {}
-            end
-        end
-    end
-end)
-
---================ ASSINATURA / PASS ================
-local function sig()
-    local parts, list = {}, {}
-    local ok, attrs = pcall(function() return LP:GetAttributes() end)
-    if ok and type(attrs) == "table" then
-        for k, v in pairs(attrs) do
-            if type(v) == "number" or type(v) == "string" or type(v) == "boolean" then
-                list[#list + 1] = k .. "=" .. tostring(v)
-            end
-        end
-    end
-    table.sort(list)
-    parts[#parts + 1] = table.concat(list, ",")
-    for _, name in ipairs({ "christmasPass", "ChristmasPass", "passData" }) do
-        local f = LP:FindFirstChild(name) or RS:FindFirstChild(name)
-        if f then
-            local okc, kids = pcall(function() return f:GetChildren() end)
-            if okc then
-                local vals = {}
-                for _, c in ipairs(kids) do
-                    local okv, v = pcall(function() return c.Value end)
-                    vals[#vals + 1] = c.Name .. ":" .. tostring(okv and v or "?")
-                end
-                table.sort(vals)
-                parts[#parts + 1] = table.concat(vals, ";")
-            end
-        end
-    end
-    return table.concat(parts, "|")
-end
-
-task.spawn(function()
-    while Running do
-        task.wait(2)
-        if A.on then
-            local before = sig()
-            invoke("ClaimAll")
-            task.wait(1.2)
-            if sig() ~= before then
-                A.same = 0
-                if statusLbl then
-                    statusLbl.Text = "  Status: coletando recompensas..."
-                    statusLbl.TextColor3 = Color3.fromRGB(120, 200, 140)
-                end
-            else
-                A.same = A.same + 1
-                if A.same >= 3 then
-                    invoke("Prestige")
-                    A.done = A.done + 1
-                    A.same = 0
-                    if prestLbl then prestLbl.Text = "Prestígios na sessão: " .. A.done end
-                    log("prestígio " .. A.done)
-                    task.wait(6)
-                end
             end
         end
     end
@@ -564,7 +526,7 @@ local function boot()
     gui.Parent = parentGui
 
     local main = Instance.new("Frame")
-    main.Size = UDim2.fromOffset(920, 540)
+    main.Size = UDim2.fromOffset(920, 560)
     main.Position = UDim2.new(0.5, 0, 0.5, 0)
     main.AnchorPoint = Vector2.new(0.5, 0.5)
     main.BackgroundColor3 = Color3.fromRGB(21, 21, 25)
@@ -578,7 +540,7 @@ local function boot()
     local cam = workspace.CurrentCamera
     local function fit()
         local vp = (cam and cam.ViewportSize) or Vector2.new(900, 420)
-        us.Scale = math.clamp(math.min((vp.X - 20) / 920, (vp.Y - 20) / 540), 0.3, 1)
+        us.Scale = math.clamp(math.min((vp.X - 20) / 920, (vp.Y - 20) / 560), 0.3, 1)
     end
     fit()
     if cam then cam:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
@@ -804,7 +766,6 @@ local function boot()
     navItem("calc", 142, "CÁLCULO")
     navItem("pets", 178, "PETS")
     navItem("auras", 214, "AURAS")
-    navItem("natal", 250, "PASSE DE NATAL")
 
     --=========== INÍCIO ===========
     local pInicio = newPage("inicio")
@@ -824,7 +785,7 @@ local function boot()
 
     section(pInicio, 70, "Sessão:")
     sellLbl = row(pInicio, 94, 32, "Vendidos na sessão: 0")
-    prestLbl = row(pInicio, 132, 32, "Prestígios na sessão: 0")
+    arLbl = row(pInicio, 132, 32, "Rebirths automáticos: 0")
 
     local afkBtn = row(pInicio, 174, 32, "  ANTI AFK: ON", GREEN, 13)
     afkBtn.MouseButton1Click:Connect(function()
@@ -836,7 +797,7 @@ local function boot()
 
     section(pInicio, 216, "Log:")
     logLabel = Instance.new("TextLabel")
-    logLabel.Size = UDim2.new(1, 0, 0, 168)
+    logLabel.Size = UDim2.new(1, 0, 0, 188)
     logLabel.Position = UDim2.fromOffset(0, 240)
     logLabel.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
     logLabel.BorderSizePixel = 0
@@ -929,11 +890,11 @@ local function boot()
 
     --=========== REBIRTH ===========
     local pReb = newPage("rebirth")
-    local rebLbl = row(pReb, 0, 30, "  Rebirths: n/d", ROWC, 15)
+    local rebLbl = row(pReb, 0, 28, "  Rebirths: n/d", ROWC, 14)
 
     local reqBox = Instance.new("TextBox")
-    reqBox.Size = UDim2.new(0.5, -4, 0, 28)
-    reqBox.Position = UDim2.fromOffset(0, 38)
+    reqBox.Size = UDim2.new(0.5, -4, 0, 26)
+    reqBox.Position = UDim2.fromOffset(0, 34)
     reqBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     reqBox.BorderSizePixel = 0
     reqBox.Font = Enum.Font.Gotham
@@ -951,8 +912,8 @@ local function boot()
     end)
 
     local growthBox = Instance.new("TextBox")
-    growthBox.Size = UDim2.new(0.5, -4, 0, 28)
-    growthBox.Position = UDim2.new(0.5, 4, 0, 38)
+    growthBox.Size = UDim2.new(0.5, -4, 0, 26)
+    growthBox.Position = UDim2.new(0.5, 4, 0, 34)
     growthBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     growthBox.BorderSizePixel = 0
     growthBox.Font = Enum.Font.Gotham
@@ -963,12 +924,12 @@ local function boot()
     growthBox.Parent = pReb
     Instance.new("UICorner", growthBox).CornerRadius = UDim.new(0, 6)
 
-    farmUI.need = row(pReb, 74, 28, "  Faltam: —", ROWC, 13)
-    farmUI.eta = row(pReb, 106, 28, "  Tempo: —", ROWC, 13)
-    local rebBtn = row(pReb, 138, 32, "  REBIRTHAR", Color3.fromRGB(120, 90, 40), 13)
+    farmUI.need = row(pReb, 68, 26, "  Faltam: —", ROWC, 13)
+    farmUI.eta = row(pReb, 98, 26, "  Tempo: —", ROWC, 13)
+    local rebBtn = row(pReb, 128, 30, "  REBIRTHAR", Color3.fromRGB(120, 90, 40), 13)
     rebBtn.MouseButton1Click:Connect(manualRebirth)
 
-    local arBtn = row(pReb, 176, 32, "  AUTO REBIRTH: OFF", RED, 13)
+    local arBtn = row(pReb, 164, 30, "  AUTO REBIRTH: OFF", RED, 13)
     arBtn.MouseButton1Click:Connect(function()
         AR.on = not AR.on
         arBtn.Text = "  AUTO REBIRTH: " .. (AR.on and "ON" or "OFF")
@@ -977,8 +938,56 @@ local function boot()
         log("auto rebirth " .. (AR.on and "ON" or "OFF"))
     end)
 
-    section(pReb, 218, "Rebirths possíveis por período:")
-    local cycleLbl = row(pReb, 242, 24, "  Ciclo médio: —", ROWC, 12)
+    section(pReb, 200, "Loadout de pets:")
+    local loBtn = row(pReb, 224, 30, "  EQUIPAR POR LOADOUT: OFF", RED, 13)
+    loBtn.MouseButton1Click:Connect(function()
+        LO.on = not LO.on
+        loBtn.Text = "  EQUIPAR POR LOADOUT: " .. (LO.on and "ON" or "OFF")
+        loBtn.BackgroundColor3 = LO.on and GREEN or RED
+        LO.cur = 0
+        if LO.on then equipSlot(LO.strSlot, true) end
+        log("loadout " .. (LO.on and "ON" or "OFF"))
+    end)
+
+    local strBox = Instance.new("TextBox")
+    strBox.Size = UDim2.new(0.5, -4, 0, 26)
+    strBox.Position = UDim2.fromOffset(0, 260)
+    strBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
+    strBox.BorderSizePixel = 0
+    strBox.Font = Enum.Font.Gotham
+    strBox.TextSize = 12
+    strBox.TextColor3 = TXT
+    strBox.Text = "1"
+    strBox.PlaceholderText = "slot de força"
+    strBox.ClearTextOnFocus = false
+    strBox.Parent = pReb
+    Instance.new("UICorner", strBox).CornerRadius = UDim.new(0, 6)
+    strBox.FocusLost:Connect(function()
+        LO.strSlot = math.clamp(tonumber(strBox.Text) or 1, 1, 9)
+        strBox.Text = tostring(LO.strSlot)
+        LO.cur = 0
+    end)
+
+    local rebBox = Instance.new("TextBox")
+    rebBox.Size = UDim2.new(0.5, -4, 0, 26)
+    rebBox.Position = UDim2.new(0.5, 4, 0, 260)
+    rebBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
+    rebBox.BorderSizePixel = 0
+    rebBox.Font = Enum.Font.Gotham
+    rebBox.TextSize = 12
+    rebBox.TextColor3 = TXT
+    rebBox.Text = "2"
+    rebBox.PlaceholderText = "slot de rebirth"
+    rebBox.ClearTextOnFocus = false
+    rebBox.Parent = pReb
+    Instance.new("UICorner", rebBox).CornerRadius = UDim.new(0, 6)
+    rebBox.FocusLost:Connect(function()
+        LO.rebSlot = math.clamp(tonumber(rebBox.Text) or 2, 1, 9)
+        rebBox.Text = tostring(LO.rebSlot)
+    end)
+
+    section(pReb, 294, "Rebirths possíveis por período:")
+    local cycleLbl = row(pReb, 318, 20, "  Ciclo médio: —", ROWC, 12)
 
     local function rebRate(text, y)
         row(pReb, y, 24, "  " .. text, ROWC, 12)
@@ -987,21 +996,11 @@ local function boot()
         return v
     end
 
-    local rbMin = rebRate("Em 1 minuto", 270)
-    local rbHour = rebRate("Em 1 hora", 298)
-    local rbDay = rebRate("Em 1 dia", 326)
-    local rbWeek = rebRate("Em 7 dias", 354)
-    local rbMonth = rebRate("Em 30 dias", 382)
-
-    local rebRows = {}
-    for i = 1, 2 do
-        local y = 410 + (i - 1) * 26
-        rebRows[i] = {
-            rq = row(pReb, y, 24, "  —", ROWC, 12),
-            tm = row(pReb, y, 24, "—", ROWC, 12, 0.5, 0.5),
-        }
-        rebRows[i].tm.TextXAlignment = Enum.TextXAlignment.Right
-    end
+    local rbMin = rebRate("Em 1 minuto", 344)
+    local rbHour = rebRate("Em 1 hora", 370)
+    local rbDay = rebRate("Em 1 dia", 396)
+    local rbWeek = rebRate("Em 7 dias", 422)
+    local rbMonth = rebRate("Em 30 dias", 448)
 
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
@@ -1047,7 +1046,7 @@ local function boot()
         tNone.TextXAlignment = Enum.TextXAlignment.Center
 
         local lf = Instance.new("ScrollingFrame")
-        lf.Size = UDim2.new(1, 0, 0, 292)
+        lf.Size = UDim2.new(1, 0, 0, 310)
         lf.Position = UDim2.fromOffset(0, 96)
         lf.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
         lf.BorderSizePixel = 0
@@ -1058,7 +1057,7 @@ local function boot()
         local lfl = Instance.new("UIListLayout"); lfl.Padding = UDim.new(0, 5); lfl.Parent = lf
         listFrames[kind] = lf
 
-        local ab = row(p, 396, 34, "  AUTO VENDER: OFF", RED, 13)
+        local ab = row(p, 414, 34, "  AUTO VENDER: OFF", RED, 13)
         autoBtns[kind] = ab
         ab.MouseButton1Click:Connect(function()
             V.on = not V.on
@@ -1079,28 +1078,6 @@ local function boot()
         end)
         return p
     end
-
-    --=========== PASSE ===========
-    local pNatal = newPage("natal")
-    section(pNatal, 0, "Passe de Natal:")
-    local claimBtn = row(pNatal, 24, 34, "  Coletar recompensas (ClaimAll)", ROWC, 13)
-    local prestBtn = row(pNatal, 64, 34, "  Prestígio", ROWC, 13)
-    local autoClaim = row(pNatal, 104, 34, "  AUTO COLETAR + PRESTÍGIO: OFF", RED, 13)
-
-    claimBtn.MouseButton1Click:Connect(function() invoke("ClaimAll"); log("claim manual") end)
-    prestBtn.MouseButton1Click:Connect(function()
-        invoke("Prestige")
-        A.done = A.done + 1
-        prestLbl.Text = "Prestígios na sessão: " .. A.done
-        log("prestígio manual")
-    end)
-    autoClaim.MouseButton1Click:Connect(function()
-        A.on = not A.on
-        autoClaim.Text = "  AUTO COLETAR + PRESTÍGIO: " .. (A.on and "ON" or "OFF")
-        autoClaim.BackgroundColor3 = A.on and GREEN or RED
-        A.same = 0
-        log("auto passe " .. (A.on and "ON" or "OFF"))
-    end)
 
     --=========== LISTAS ===========
     function buildRows(kind)
@@ -1182,7 +1159,7 @@ local function boot()
                 end)
             end)
         end
-        lf.CanvasSize = UDim2.fromOffset(0, math.max(#list * 47 + 10, 292))
+        lf.CanvasSize = UDim2.fromOffset(0, math.max(#list * 47 + 10, 310))
     end
 
     buildSellPage("pet")
@@ -1272,12 +1249,6 @@ local function boot()
                     else
                         farmUI.need.Text = "  Faltam: " .. fmt(need)
                         farmUI.eta.Text = "  Tempo: " .. (rate > 0 and fmtTime(need / rate) or "—")
-                    end
-                    if rate > 0 and rebRows[1] then
-                        rebRows[1].rq.Text = "  próximo req: " .. fmt(rebirthReq * g)
-                        rebRows[1].tm.Text = fmtTime((rebirthReq * g) / rate) .. "  "
-                        rebRows[2].rq.Text = "  depois: " .. fmt(rebirthReq * g * g)
-                        rebRows[2].tm.Text = fmtTime((rebirthReq * g * g) / rate) .. "  "
                     end
                 end
             end)
@@ -1372,12 +1343,13 @@ local function boot()
     switch("inicio")
     buildRows("pet")
     buildRows("aura")
-    log(Event and "painel pronto." or "christmasPassRemote ausente")
+    log("painel pronto.")
 
     _G.__VXMAS = { Destroy = function()
         Running = false
         running = false
         AR.on = false
+        LO.on = false
         pcall(function() gui:Destroy() end)
         _G.__VXMAS = nil
     end }
