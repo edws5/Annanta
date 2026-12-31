@@ -33,6 +33,10 @@ local GPASS = { on = true }
 
 local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "total" }
 
+-- medição de ciclo
+local rbLog, lastRbSeen, cycStart = {}, nil, os.clock()
+local lastCycleTxt, measDelta, measTime = "—", 0, 0
+
 local function log(m)
     Logs[#Logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(m)
     while #Logs > 8 do table.remove(Logs, 1) end
@@ -305,6 +309,21 @@ local function projectRebirths(t, rate, g, req)
     return n
 end
 
+-- projeção pelo ciclo medido (não depende de requisito)
+local function projByCycle(t, g)
+    if measDelta <= 0 or measTime <= 0 or t <= 0 then return nil end
+    if g <= 1 then return measDelta * t / measTime end
+    local x = 1 + t * (g - 1) / measTime
+    if x <= 1 then return 0 end
+    local n = math.log(x) / math.log(g)
+    if n ~= n or n < 0 then return 0 end
+    return measDelta * n
+end
+
+local function put(l, v)
+    l.Text = v and (fmtDec(v) .. "  ") or "—  "
+end
+
 --================ LOADOUT ================
 local function equippedSig()
     local ep = LP:FindFirstChild("equippedPets")
@@ -530,6 +549,34 @@ task.spawn(function()
         end
         last = now or last
         prevS = getStrength()
+    end
+end)
+
+--================ MEDIDOR DE CICLO ================
+task.spawn(function()
+    while Running do
+        task.wait(0.15)
+        local now = getRebirths()
+        if now then
+            if lastRbSeen == nil then
+                lastRbSeen = now
+                cycStart = os.clock()
+            elseif now > lastRbSeen then
+                local d = now - lastRbSeen
+                local t = os.clock() - cycStart
+                if t > 0.3 and d > 0 then
+                    table.insert(rbLog, { d = d, t = t })
+                    while #rbLog > 10 do table.remove(rbLog, 1) end
+                    lastCycleTxt = "+" .. d .. " em " .. fmtTime(t)
+                    local sd, st = 0, 0
+                    for _, e in ipairs(rbLog) do sd = sd + e.d; st = st + e.t end
+                    measDelta, measTime = sd / #rbLog, st / #rbLog
+                    log("ciclo +" .. d .. " em " .. fmtTime(t))
+                end
+                lastRbSeen = now
+                cycStart = os.clock()
+            end
+        end
     end
 end)
 
@@ -979,38 +1026,60 @@ local function boot()
     local rebBtn = row(pReb, 128, 30, "  REBIRTHAR (manual)", Color3.fromRGB(120, 90, 40), 13)
     rebBtn.MouseButton1Click:Connect(manualRebirth)
 
-    local arBtn = row(pReb, 164, 30, "  CICLO AUTO: OFF", RED, 13)
-    arBtn.MouseButton1Click:Connect(function()
-        AR.on = not AR.on
-        arBtn.Text = "  CICLO AUTO: " .. (AR.on and "ON" or "OFF")
-        arBtn.BackgroundColor3 = AR.on and GREEN or RED
+    local masterBtn = row(pReb, 164, 34, "  REBIRTH AUTOMÁTICO: OFF", RED, 14)
+    local gBtn = row(pReb, 204, 28, "  GAMEPASS: ON", GREEN, 12, 0, 0.5)
+    local loBtn = row(pReb, 204, 28, "  LOADOUT: ON", GREEN, 12, 0.5, 0.5)
+
+    local function paintG()
+        gBtn.Text = "  GAMEPASS: " .. (GPASS.on and "ON" or "OFF")
+        gBtn.BackgroundColor3 = GPASS.on and GREEN or RED
+    end
+    local function paintL()
+        loBtn.Text = "  LOADOUT: " .. (LO.on and "ON" or "OFF")
+        loBtn.BackgroundColor3 = LO.on and GREEN or RED
+    end
+    local function paintMaster()
+        local on = AR.on and GPASS.on and LO.on
+        masterBtn.Text = "  REBIRTH AUTOMÁTICO: " .. (on and "ON" or "OFF")
+        masterBtn.BackgroundColor3 = on and GREEN or RED
+    end
+
+    masterBtn.MouseButton1Click:Connect(function()
+        local turnOn = not (AR.on and GPASS.on and LO.on)
+        AR.on, GPASS.on, LO.on = turnOn, turnOn, turnOn
         lastReb, lastRbCount, lastFireT = 0, nil, 0
         AR.busy = false
-        log("ciclo auto " .. (AR.on and "ON" or "OFF"))
+        LO.cur = 0
+        paintG(); paintL(); paintMaster()
+        if turnOn then
+            task.spawn(function() equipAndWait(LO.strSlot, 1.0) end)
+            if not running then toggleFarm() end
+            log("rebirth automático ON")
+        else
+            log("rebirth automático OFF")
+        end
     end)
 
-    local gBtn = row(pReb, 200, 28, "  GAMEPASS DE REBIRTH: ON", GREEN, 12)
     gBtn.MouseButton1Click:Connect(function()
         GPASS.on = not GPASS.on
-        gBtn.Text = "  GAMEPASS DE REBIRTH: " .. (GPASS.on and "ON" or "OFF")
-        gBtn.BackgroundColor3 = GPASS.on and GREEN or RED
+        paintG(); paintMaster()
         log("gamepass " .. (GPASS.on and "ON" or "OFF"))
     end)
 
-    section(pReb, 234, "Loadout de pets:")
-    local loBtn = row(pReb, 258, 28, "  EQUIPAR POR LOADOUT: OFF", RED, 13)
     loBtn.MouseButton1Click:Connect(function()
         LO.on = not LO.on
-        loBtn.Text = "  EQUIPAR POR LOADOUT: " .. (LO.on and "ON" or "OFF")
-        loBtn.BackgroundColor3 = LO.on and GREEN or RED
         LO.cur = 0
+        paintL(); paintMaster()
         if LO.on then task.spawn(function() equipAndWait(LO.strSlot, 1.0) end) end
         log("loadout " .. (LO.on and "ON" or "OFF"))
     end)
 
+    paintG(); paintL(); paintMaster()
+
+    section(pReb, 240, "Loadout de pets:")
     local strBox = Instance.new("TextBox")
     strBox.Size = UDim2.new(0.5, -4, 0, 24)
-    strBox.Position = UDim2.fromOffset(0, 292)
+    strBox.Position = UDim2.fromOffset(0, 264)
     strBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     strBox.BorderSizePixel = 0
     strBox.Font = Enum.Font.Gotham
@@ -1029,7 +1098,7 @@ local function boot()
 
     local rebBox = Instance.new("TextBox")
     rebBox.Size = UDim2.new(0.5, -4, 0, 24)
-    rebBox.Position = UDim2.new(0.5, 4, 0, 292)
+    rebBox.Position = UDim2.new(0.5, 4, 0, 264)
     rebBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     rebBox.BorderSizePixel = 0
     rebBox.Font = Enum.Font.Gotham
@@ -1045,7 +1114,7 @@ local function boot()
         rebBox.Text = tostring(LO.rebSlot)
     end)
 
-    local rateHdr = section(pReb, 322, "Rebirths possíveis por período:")
+    local rateHdr = section(pReb, 294, "Rebirths possíveis por período:")
 
     local function rebRate(text, y)
         row(pReb, y, 24, "  " .. text, ROWC, 12)
@@ -1054,39 +1123,54 @@ local function boot()
         return v
     end
 
-    local rbMin = rebRate("Em 1 minuto", 346)
-    local rbHour = rebRate("Em 1 hora", 372)
-    local rbDay = rebRate("Em 1 dia", 398)
-    local rbWeek = rebRate("Em 7 dias", 424)
-    local rbMonth = rebRate("Em 30 dias", 450)
+    local rbMin = rebRate("Em 1 minuto", 318)
+    local rbHour = rebRate("Em 1 hora", 344)
+    local rbDay = rebRate("Em 1 dia", 370)
+    local rbWeek = rebRate("Em 7 dias", 396)
+    local rbMonth = rebRate("Em 30 dias", 422)
 
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
     local nowLbl = row(pCalc, 0, 30, "  Força: n/d", ROWC, 15)
     local rateLbl = row(pCalc, 36, 30, "  Ganho: —", ROWC, 15)
 
+    section(pCalc, 74, "Medição por rebirth:")
+    local lastLbl = row(pCalc, 98, 26, "  Último ciclo: —", ROWC, 12)
+    local avgLbl = row(pCalc, 128, 26, "  Média: —", ROWC, 12)
+    local perMinLbl = row(pCalc, 158, 26, "  Rebirths por minuto: —", ROWC, 12)
+    local nLbl = row(pCalc, 188, 26, "  Amostras: 0", ROWC, 12)
+    local resetBtn = row(pCalc, 218, 26, "  ZERAR MEDIÇÃO", Color3.fromRGB(38, 38, 44), 12)
+    resetBtn.MouseButton1Click:Connect(function()
+        rbLog = {}
+        measDelta, measTime, lastCycleTxt = 0, 0, "—"
+        cycStart = os.clock()
+        lastRbSeen = getRebirths()
+        log("medição zerada")
+    end)
+
+    section(pCalc, 254, "Força projetada (ganho atual):")
     local function projRow(text, y)
         row(pCalc, y, 26, "  " .. text, ROWC, 12)
         local v = row(pCalc, y, 26, "—", ROWC, 12, 0.5, 0.5)
         v.TextXAlignment = Enum.TextXAlignment.Right
         return v
     end
-    local pMin = projRow("Em 1 minuto", 74)
-    local pHour = projRow("Em 1 hora", 104)
-    local pDay = projRow("Em 1 dia", 134)
-    local pWeek = projRow("Em 7 dias", 164)
-    local pMonth = projRow("Em 30 dias", 194)
+    local pMin = projRow("Em 1 minuto", 278)
+    local pHour = projRow("Em 1 hora", 308)
+    local pDay = projRow("Em 1 dia", 338)
+    local pWeek = projRow("Em 7 dias", 368)
+    local pMonth = projRow("Em 30 dias", 398)
 
     local note = Instance.new("TextLabel")
-    note.Size = UDim2.new(1, 0, 0, 34)
-    note.Position = UDim2.fromOffset(0, 228)
+    note.Size = UDim2.new(1, 0, 0, 46)
+    note.Position = UDim2.fromOffset(0, 428)
     note.BackgroundTransparency = 1
     note.Font = Enum.Font.Gotham
     note.TextSize = 11
     note.TextWrapped = true
     note.TextXAlignment = Enum.TextXAlignment.Left
     note.TextColor3 = Color3.fromRGB(120, 120, 130)
-    note.Text = "  Projeções lineares pelo ganho atual, sem rebirth."
+    note.Text = "  O medidor lê quantos rebirths o jogo entrega e o tempo de cada ciclo. Duas amostras já alimentam as projeções."
     note.Parent = pCalc
 
     --=========== PETS / AURAS ===========
@@ -1270,22 +1354,32 @@ local function boot()
                 if g < 1 then g = 1 end
 
                 rateHdr.Text = "Rebirths possíveis por período:" ..
-                    (cyc and ("   ciclo " .. fmtTime(cyc)) or "")
+                    (measTime > 0 and ("   ciclo " .. fmtTime(measTime)) or "")
 
-                if not calcReq then
+                lastLbl.Text = "  Último ciclo: " .. lastCycleTxt
+                avgLbl.Text = (measDelta > 0 and measTime > 0)
+                    and ("  Média: +" .. ("%.1f"):format(measDelta) .. " a cada " .. fmtTime(measTime))
+                    or "  Média: aguardando 1º rebirth"
+                perMinLbl.Text = (measDelta > 0 and measTime > 0)
+                    and ("  Rebirths por minuto: " .. fmtDec(measDelta * 60 / measTime))
+                    or "  Rebirths por minuto: —"
+                nLbl.Text = "  Amostras: " .. #rbLog
+
+                if measDelta > 0 and measTime > 0 then
+                    put(rbMin, projByCycle(60, g))
+                    put(rbHour, projByCycle(3600, g))
+                    put(rbDay, projByCycle(86400, g))
+                    put(rbWeek, projByCycle(604800, g))
+                    put(rbMonth, projByCycle(2592000, g))
+                elseif calcReq and calcRate > 0 then
+                    put(rbMin, projectRebirths(60, calcRate, g, calcReq))
+                    put(rbHour, projectRebirths(3600, calcRate, g, calcReq))
+                    put(rbDay, projectRebirths(86400, calcRate, g, calcReq))
+                    put(rbWeek, projectRebirths(604800, calcRate, g, calcReq))
+                    put(rbMonth, projectRebirths(2592000, calcRate, g, calcReq))
+                else
                     rbMin.Text, rbHour.Text, rbDay.Text, rbWeek.Text, rbMonth.Text =
                         "—  ", "—  ", "—  ", "—  ", "—  "
-                else
-                    local nMin = projectRebirths(60, calcRate, g, calcReq)
-                    local nHour = projectRebirths(3600, calcRate, g, calcReq)
-                    local nDay = projectRebirths(86400, calcRate, g, calcReq)
-                    local nWeek = projectRebirths(604800, calcRate, g, calcReq)
-                    local nMonth = projectRebirths(2592000, calcRate, g, calcReq)
-                    rbMin.Text = nMin and (fmtDec(nMin) .. "  ") or "—  "
-                    rbHour.Text = nHour and (fmtDec(nHour) .. "  ") or "—  "
-                    rbDay.Text = nDay and (fmtDec(nDay) .. "  ") or "—  "
-                    rbWeek.Text = nWeek and (fmtDec(nWeek) .. "  ") or "—  "
-                    rbMonth.Text = nMonth and (fmtDec(nMonth) .. "  ") or "—  "
                 end
 
                 if not s then
