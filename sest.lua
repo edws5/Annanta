@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v7) ===--
+--=== Muscle Legends :: Painel Venice (v8) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -36,6 +36,7 @@ local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "to
 -- medição de ciclo
 local rbLog, lastRbSeen, cycStart = {}, nil, os.clock()
 local lastCycleTxt, measDelta, measTime = "—", 0, 0
+local growthBox, gManual, gAuto = nil, false, nil
 
 local function log(m)
     Logs[#Logs + 1] = os.date("%H:%M:%S") .. "  " .. tostring(m)
@@ -171,7 +172,7 @@ end
 local CONFIG = { Delay = 0.05, Burst = 2, Range = 80, Mode = "auto", PingAdjust = true }
 local running, reps, seat, remote = false, 0, nil, nil
 local strengthObj, lastScan, samples = nil, 0, {}
-local stableRate, stableAt, lastReqSeen = 0, 0, 0
+local stableRate, stableAt, lastReqSeen, prevReq = 0, 0, 0, 0
 local rebirthObj, rebirthReq, reqAuto, reqScan = nil, nil, false, 0
 local lastReb, cycleSamples, lastFireT, lastRbCount = 0, {}, 0, nil
 local gov = { level = 1, lastDown = 0, okSince = nil }
@@ -321,7 +322,14 @@ local function projByCycle(t, g)
 end
 
 local function put(l, v)
-    l.Text = v and (fmtDec(v) .. "  ") or "—  "
+    if not v then l.Text = "—  " return end
+    if v >= 1000 then
+        l.Text = fmt(v) .. "  "
+    elseif v >= 10 then
+        l.Text = fmtInt(v) .. "  "
+    else
+        l.Text = (("%.1f"):format(v):gsub("%.", ",")) .. "  "
+    end
 end
 
 --================ LOADOUT ================
@@ -445,7 +453,6 @@ local function manualRebirth()
         fireRebirth()
         lastFireT = os.clock()
         samples = {}
-        log("rebirth manual")
     end)
 end
 
@@ -457,7 +464,6 @@ LP.Idled:Connect(function()
         VU:CaptureController()
         VU:ClickButton2(Vector2.new())
     end)
-    log("anti-afk " .. AFK.hits)
     task.delay(0.5, function()
         if not AFK.on or not running then return end
         if not seat or not seat.Parent then return end
@@ -499,12 +505,10 @@ task.spawn(function()
 
                     local t0 = os.clock()
                     local limite = GPASS.on and 20 or 4
-                    local done = false
                     while os.clock() - t0 < limite and Running do
                         task.wait(0.1)
                         local now = getRebirths()
                         if now and now > before then
-                            done = true
                             local tnow = os.clock()
                             if lastReb > 0 then
                                 table.insert(cycleSamples, tnow - lastReb)
@@ -518,12 +522,10 @@ task.spawn(function()
                                 farmUI.need.Text = "  rebirth " .. AR.count
                                 farmUI.need.TextColor3 = Color3.fromRGB(150, 220, 170)
                             end
-                            log("rebirth " .. AR.count)
                             break
                         end
                     end
 
-                    if not done then log("rebirth nao confirmou") end
                     lastFireT = os.clock()
                     samples = {}
                     if LO.on then equipAndWait(LO.strSlot, 0.9) end
@@ -535,7 +537,7 @@ task.spawn(function()
     end
 end)
 
---================ CAPTURA DO REQUISITO ================
+--================ CAPTURA DO REQUISITO + CRESCIMENTO ================
 task.spawn(function()
     local last = getRebirths()
     local prevS = getStrength()
@@ -544,7 +546,17 @@ task.spawn(function()
         local now = getRebirths()
         if now and last and now > last then
             if prevS and prevS > 0 then
-                lastReqSeen = math.max(lastReqSeen, prevS)
+                local atual = math.max(lastReqSeen, prevS)
+                if lastReqSeen > 0 and atual > lastReqSeen * 1.01 then
+                    local ratio = atual / lastReqSeen
+                    if ratio > 1 and ratio < 3 then
+                        gAuto = gAuto and (gAuto * 0.7 + ratio * 0.3) or ratio
+                        if growthBox and not gManual then
+                            growthBox.Text = ("%.2f"):format(gAuto)
+                        end
+                    end
+                end
+                lastReqSeen = atual
             end
         end
         last = now or last
@@ -571,7 +583,6 @@ task.spawn(function()
                     local sd, st = 0, 0
                     for _, e in ipairs(rbLog) do sd = sd + e.d; st = st + e.t end
                     measDelta, measTime = sd / #rbLog, st / #rbLog
-                    log("ciclo +" .. d .. " em " .. fmtTime(t))
                 end
                 lastRbSeen = now
                 cycStart = os.clock()
@@ -599,7 +610,6 @@ task.spawn(function()
                             V.sold[id] = os.clock()
                             V.count = V.count + 1
                             if sellLbl then sellLbl.Text = "Vendidos na sessão: " .. V.count end
-                            log((kind == "pet" and "pet " or "aura ") .. o.Name)
                             task.wait(0.3)
                         end
                     end
@@ -949,7 +959,6 @@ local function boot()
         CONFIG.Delay, CONFIG.Burst = LADDER[1][1], LADDER[1][2]
         samples = {}
         paintChips(0)
-        log("modo auto")
     end)
 
     local manual = { { "Rápido", 0.05, 2 }, { "Médio", 0.10, 1 }, { "Seguro", 0.25, 1 } }
@@ -960,7 +969,6 @@ local function boot()
             CONFIG.Mode = "manual"
             CONFIG.Delay, CONFIG.Burst = p[2], p[3]
             paintChips(i)
-            log(("delay %.2fs burst %d"):format(p[2], p[3]))
         end)
         chips[i] = b
     end
@@ -1008,7 +1016,7 @@ local function boot()
         if rebirthReq then reqAuto = false end
     end)
 
-    local growthBox = Instance.new("TextBox")
+    growthBox = Instance.new("TextBox")
     growthBox.Size = UDim2.new(0.5, -4, 0, 26)
     growthBox.Position = UDim2.new(0.5, 4, 0, 34)
     growthBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
@@ -1016,10 +1024,11 @@ local function boot()
     growthBox.Font = Enum.Font.Gotham
     growthBox.TextSize = 12
     growthBox.TextColor3 = TXT
-    growthBox.Text = "1.5"
+    growthBox.Text = "1.2"
     growthBox.ClearTextOnFocus = false
     growthBox.Parent = pReb
     Instance.new("UICorner", growthBox).CornerRadius = UDim.new(0, 6)
+    growthBox.FocusLost:Connect(function() gManual = true end)
 
     farmUI.need = row(pReb, 68, 26, "  Faltam: —", ROWC, 13)
     farmUI.eta = row(pReb, 98, 26, "  Tempo: —", ROWC, 13)
@@ -1146,7 +1155,7 @@ local function boot()
     note.TextWrapped = true
     note.TextXAlignment = Enum.TextXAlignment.Left
     note.TextColor3 = Color3.fromRGB(120, 120, 130)
-    note.Text = "  O medidor lê quantos rebirths o jogo entrega e o tempo de cada ciclo. Duas amostras já alimentam as projeções."
+    note.Text = "  O medidor lê quantos rebirths o jogo entrega e o tempo de cada ciclo, e o crescimento é medido pela subida do requisito."
     note.Parent = pCalc
 
     --=========== PETS / AURAS ===========
@@ -1298,7 +1307,7 @@ local function boot()
     minBtn.MouseButton1Click:Connect(function() setVisible(false) end)
     tg.MouseButton1Click:Connect(function() setVisible(true) end)
 
-    --=========== SAMPLER ===========
+    --=========== SAMPLER ============
     task.spawn(function()
         while Running do
             task.wait(0.25)
@@ -1326,7 +1335,7 @@ local function boot()
                 if calcRate <= 0 and (os.clock() - stableAt) < 20 then calcRate = stableRate end
 
                 local calcReq = rebirthReq or (lastReqSeen > 0 and lastReqSeen or nil)
-                local g = tonumber(growthBox.Text) or 1.5
+                local g = tonumber(growthBox.Text) or gAuto or 1.2
                 if g < 1 then g = 1 end
 
                 rateHdr.Text = "Rebirths possíveis por período:" ..
@@ -1490,7 +1499,7 @@ local function boot()
         running = false
         AR.on = false
         LO.on = false
-        pcall(function() gui.Destroy, gui:Destroy() end)
+        pcall(function() gui:Destroy() end)
         _G.__VXMAS = nil
     end }
 end
