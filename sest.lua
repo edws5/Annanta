@@ -1,4 +1,4 @@
---=== Muscle Legends :: Painel Venice (v5) ===--
+--=== Muscle Legends :: Painel Venice (v7) ===--
 if _G.__VXMAS then pcall(function() _G.__VXMAS:Destroy() end) end
 _G.__VXMAS = nil
 
@@ -29,7 +29,7 @@ local V = { on = false, sold = {}, count = 0 }
 local AR = { on = false, count = 0, busy = false }
 local AFK = { on = true, hits = 0 }
 local LO = { on = false, strSlot = 1, rebSlot = 2, cur = 0, lastEq = 0 }
-local GPASS = { on = true }
+local GPASS = { on = false }
 
 local COUNT_KEYS = { "amount", "count", "quantity", "stack", "qtd", "owned", "total" }
 
@@ -1026,60 +1026,36 @@ local function boot()
     local rebBtn = row(pReb, 128, 30, "  REBIRTHAR (manual)", Color3.fromRGB(120, 90, 40), 13)
     rebBtn.MouseButton1Click:Connect(manualRebirth)
 
-    local masterBtn = row(pReb, 164, 34, "  REBIRTH AUTOMÁTICO: OFF", RED, 14)
-    local gBtn = row(pReb, 204, 28, "  GAMEPASS: ON", GREEN, 12, 0, 0.5)
-    local loBtn = row(pReb, 204, 28, "  LOADOUT: ON", GREEN, 12, 0.5, 0.5)
-
-    local function paintG()
-        gBtn.Text = "  GAMEPASS: " .. (GPASS.on and "ON" or "OFF")
-        gBtn.BackgroundColor3 = GPASS.on and GREEN or RED
-    end
-    local function paintL()
-        loBtn.Text = "  LOADOUT: " .. (LO.on and "ON" or "OFF")
-        loBtn.BackgroundColor3 = LO.on and GREEN or RED
-    end
+    local masterBtn = row(pReb, 164, 38, "  REBIRTH AUTOMÁTICO: OFF", RED, 15)
     local function paintMaster()
-        local on = AR.on and GPASS.on and LO.on
-        masterBtn.Text = "  REBIRTH AUTOMÁTICO: " .. (on and "ON" or "OFF")
-        masterBtn.BackgroundColor3 = on and GREEN or RED
+        masterBtn.Text = "  REBIRTH AUTOMÁTICO: " .. (AR.on and "ON" or "OFF")
+        masterBtn.BackgroundColor3 = AR.on and GREEN or RED
+        masterBtn.TextColor3 = AR.on and Color3.fromRGB(240, 255, 244) or Color3.fromRGB(255, 235, 233)
     end
 
     masterBtn.MouseButton1Click:Connect(function()
-        local turnOn = not (AR.on and GPASS.on and LO.on)
-        AR.on, GPASS.on, LO.on = turnOn, turnOn, turnOn
+        local turnOn = not AR.on
+        AR.on = turnOn
+        GPASS.on = turnOn
+        LO.on = turnOn
         lastReb, lastRbCount, lastFireT = 0, nil, 0
         AR.busy = false
         LO.cur = 0
-        paintG(); paintL(); paintMaster()
+        paintMaster()
         if turnOn then
             task.spawn(function() equipAndWait(LO.strSlot, 1.0) end)
             if not running then toggleFarm() end
-            log("rebirth automático ON")
+            log("rebirth automático ON (auto + gamepass + loadout)")
         else
             log("rebirth automático OFF")
         end
     end)
+    paintMaster()
 
-    gBtn.MouseButton1Click:Connect(function()
-        GPASS.on = not GPASS.on
-        paintG(); paintMaster()
-        log("gamepass " .. (GPASS.on and "ON" or "OFF"))
-    end)
-
-    loBtn.MouseButton1Click:Connect(function()
-        LO.on = not LO.on
-        LO.cur = 0
-        paintL(); paintMaster()
-        if LO.on then task.spawn(function() equipAndWait(LO.strSlot, 1.0) end) end
-        log("loadout " .. (LO.on and "ON" or "OFF"))
-    end)
-
-    paintG(); paintL(); paintMaster()
-
-    section(pReb, 240, "Loadout de pets:")
+    section(pReb, 210, "Loadout de pets:")
     local strBox = Instance.new("TextBox")
     strBox.Size = UDim2.new(0.5, -4, 0, 24)
-    strBox.Position = UDim2.fromOffset(0, 264)
+    strBox.Position = UDim2.fromOffset(0, 234)
     strBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     strBox.BorderSizePixel = 0
     strBox.Font = Enum.Font.Gotham
@@ -1098,7 +1074,7 @@ local function boot()
 
     local rebBox = Instance.new("TextBox")
     rebBox.Size = UDim2.new(0.5, -4, 0, 24)
-    rebBox.Position = UDim2.new(0.5, 4, 0, 264)
+    rebBox.Position = UDim2.new(0.5, 4, 0, 234)
     rebBox.BackgroundColor3 = Color3.fromRGB(38, 38, 44)
     rebBox.BorderSizePixel = 0
     rebBox.Font = Enum.Font.Gotham
@@ -1114,7 +1090,7 @@ local function boot()
         rebBox.Text = tostring(LO.rebSlot)
     end)
 
-    local rateHdr = section(pReb, 294, "Rebirths possíveis por período:")
+    local rateHdr = section(pReb, 264, "Rebirths possíveis por período:")
 
     local function rebRate(text, y)
         row(pReb, y, 24, "  " .. text, ROWC, 12)
@@ -1123,11 +1099,11 @@ local function boot()
         return v
     end
 
-    local rbMin = rebRate("Em 1 minuto", 318)
-    local rbHour = rebRate("Em 1 hora", 344)
-    local rbDay = rebRate("Em 1 dia", 370)
-    local rbWeek = rebRate("Em 7 dias", 396)
-    local rbMonth = rebRate("Em 30 dias", 422)
+    local rbMin = rebRate("Em 1 minuto", 288)
+    local rbHour = rebRate("Em 1 hora", 314)
+    local rbDay = rebRate("Em 1 dia", 340)
+    local rbWeek = rebRate("Em 7 dias", 366)
+    local rbMonth = rebRate("Em 30 dias", 392)
 
     --=========== CÁLCULO ===========
     local pCalc = newPage("calc")
@@ -1514,7 +1490,7 @@ local function boot()
         running = false
         AR.on = false
         LO.on = false
-        pcall(function() gui:Destroy() end)
+        pcall(function() gui.Destroy, gui:Destroy() end)
         _G.__VXMAS = nil
     end }
 end
